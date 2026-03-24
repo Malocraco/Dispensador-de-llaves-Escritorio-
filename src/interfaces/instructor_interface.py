@@ -8,7 +8,11 @@ instructor_interface.py
 from src.utils import styles
 from src.config.config import *
 from src.utils.utils import *
-from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QLabel, QWidget, QMessageBox, QPushButton, QApplication, QDialog, QScrollArea, QFrame, QSizePolicy
+from PySide6.QtWidgets import (
+    QVBoxLayout, QHBoxLayout, QLabel, QWidget, QMessageBox, QPushButton, 
+    QApplication, QDialog, QScrollArea, QFrame, QSizePolicy, QGridLayout, 
+    QGraphicsDropShadowEffect
+)
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontMetrics, QFont, QPixmap
 import os
@@ -17,11 +21,16 @@ from src.core.fingerprint_validator import FingerprintValidator
 from src.utils.db_utils import get_instructor_week_schedule, get_personal_by_id, db_connect
 from typing import List, Dict, Any
 from src.interfaces.dialog_utils import CleanCloseDialog
+from src.infra.api.repositories import authenticate_biometric_id, confirm_dispense
+from PySide6.QtCore import Qt, QTimer
+from src.core.desktop_alerts import desktop_alert_system
 
 class InstructorInterface:
-    def __init__(self, parent, user: dict | None = None):
+    def __init__(self, parent, user: dict | None = None, auto_dispense: bool = False):
         self.parent = parent
         self._km = KeyManager()
+        self.auto_dispense = auto_dispense
+        self.processing_auto_dispense = False
         # Si viene el usuario autenticado, establecerlo para no pedir huella otra vez
         try:
             if user and 'id' in user:
@@ -32,421 +41,650 @@ class InstructorInterface:
             pass
         self._schedule_data = None
         self._status_by_day = {}
+
+    def set_user(self, user: dict | None):
+        """Actualiza el usuario actual de la interfaz"""
+        try:
+            if user and 'id' in user:
+                full = get_personal_by_id(int(user['id']))
+                if full:
+                    self._km.current_user = full
+                    print(f"✅ Usuario actualizado en InstructorInterface: {full.get('nombres')} {full.get('apellidos')}")
+            else:
+                self._km.current_user = None
+        except Exception as e:
+            print(f"⚠️ Error actualizando usuario en InstructorInterface: {e}")
+
+    def set_auto_dispense(self, active: bool):
+        """Establece si se debe ejecutar el dispensado automático al mostrar"""
+        self.auto_dispense = active
         
     def show_instructor_interface(self):
         try:
-            # Colores exactos del HTML de Stitch AI
-            PRIMARY_COLOR = "#136dec"
-            BG_LIGHT_HTML = "#f6f7f8"
-            TEXT_GRAY_DARK = "#111418"
-            TEXT_GRAY_LIGHT = "#617289"
-            BORDER_COLOR = "#f0f2f4"
-            HEADER_DARK = "#2D3748"  # Exacto del HTML
-            CARD_BG = "#ffffff"
+            from PySide6.QtWidgets import (
+                QDialog, QVBoxLayout, QHBoxLayout, QLabel, QWidget, QPushButton, 
+                QScrollArea, QFrame, QSizePolicy, QGridLayout, QGraphicsDropShadowEffect
+            )
+            from PySide6.QtGui import QColor, QPalette, QBrush, QLinearGradient
+            from datetime import date
             
-            from PySide6.QtWidgets import QScrollArea, QFrame
-            instructor_win = CleanCloseDialog(self.parent)
-            instructor_win.setWindowTitle("Interfaz de Instructor - Sistema CEFA")
-            instructor_win.setModal(False)
+            # --- COLOR PALETTE (Professional & Modern) ---
+            colors = {
+                "bg": "#f8f9fa",            # Light Gray Background
+                "primary": "#1e3a8a",       # Deep Blue
+                "accent": "#f59e0b",        # Amber/Orange
+                "success": "#10b981",       # Green
+                "danger": "#ef4444",        # Red
+                "text_dark": "#1f2937",     # Dark Gray
+                "text_light": "#6b7280",    # Light Gray
+                "white": "#ffffff",
+                "card_shadow": "#e5e7eb"
+            }
             
-            # PANTALLA COMPLETA REAL (sin barra de tareas de Windows)
-            instructor_win.showFullScreen()
+            self.window = CleanCloseDialog(self.parent)
+            self.window.setWindowTitle("Portal del Instructor - SICEFA")
+            self.window.setModal(False)
+            self.window.showFullScreen()
+            self.window.setStyleSheet(f"background-color: {colors['bg']}; font-family: 'Segoe UI', sans-serif;")
             
-            instructor_win.setStyleSheet(f"background-color: {BG_LIGHT_HTML};")
-            
-            root_layout = QVBoxLayout(instructor_win)
+            # Root Layout
+            root_layout = QVBoxLayout(self.window)
             root_layout.setContentsMargins(0, 0, 0, 0)
             root_layout.setSpacing(0)
             
-            # Header oscuro fijo (exacto del HTML: bg-[#2D3748])
-            header = QWidget(instructor_win)
-            header.setFixedHeight(68)  # py-3 = 12px top/bottom = 48px + contenido
-            header.setStyleSheet(
-                f"background-color: {HEADER_DARK}; "
-                f"border: none;"
-            )
+            # --- HEADER ---
+            header = QWidget()
+            header.setFixedHeight(80)
+            header.setStyleSheet(f"background-color: {colors['white']}; border-bottom: 1px solid #e5e7eb;")
             header_layout = QHBoxLayout(header)
-            header_layout.setContentsMargins(24, 12, 24, 12)  # px-6 = 24px, py-3 = 12px
-            header_layout.setSpacing(16)
+            header_layout.setContentsMargins(40, 0, 40, 0)
             
-            # Logo/ícono (SVG convertido a texto simple)
-            logo_label = QLabel("⚡", header)  # Usar emoji como representación del logo
-            logo_label.setFixedSize(24, 24)
-            logo_label.setAlignment(Qt.AlignCenter)
-            logo_label.setStyleSheet(
-                f"color: white; "
-                f"font-size: 24px;"
-            )
-            header_layout.addWidget(logo_label)
+            # Logo Area
+            logo_container = QWidget()
+            logo_layout = QHBoxLayout(logo_container)
+            logo_layout.setContentsMargins(0,0,0,0)
+            logo_label = QLabel("⚡") # Placeholder for Logo
+            logo_label.setStyleSheet(f"font-size: 28px; color: {colors['primary']};")
+            title_label = QLabel("SICEFA | Instructor")
+            title_label.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {colors['primary']}; margin-left: 10px;")
+            logo_layout.addWidget(logo_label)
+            logo_layout.addWidget(title_label)
             
-            # Título del header - SIN ENCAPSULACIÓN
-            header_title = QLabel("INTERFAZ DE INSTRUCTOR - SISTEMA CEFA", header)
-            header_title.setSizePolicy(QSizePolicy.MinimumExpanding, QSizePolicy.Minimum)
-            header_title.setWordWrap(False)
-            header_title.setTextFormat(Qt.PlainText)
-            header_title.setOpenExternalLinks(False)
-            header_title.setMinimumWidth(0)
-            header_title.setMaximumWidth(16777215)
-            header_title.setMinimumHeight(0)
-            header_font = header_title.font()
-            header_font.setPointSize(18)
-            header_font.setBold(True)
-            header_title.setFont(header_font)
-            header_fm = QFontMetrics(header_font)
-            header_text_width = header_fm.horizontalAdvance("INTERFAZ DE INSTRUCTOR - SISTEMA CEFA")
-            header_title.setMinimumWidth(header_text_width)
-            header_title.setStyleSheet(
-                f"color: white; "
-                f"font-size: 18px; "
-                f"font-weight: 700; "
-                f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif; "
-                f"background-color: transparent; "
-                f"border: none; "
-                f"padding: 0px; "
-                f"margin: 0px;"
-            )
-            header_layout.addWidget(header_title)
-            header_layout.addStretch()
+            # User Info Area
+            user_name = "INSTRUCTOR"
+            if self._km.current_user:
+                n = self._km.current_user.get('nombres', '').split()[0]
+                a = self._km.current_user.get('apellidos', '').split()[0]
+                user_name = f"{n} {a}".upper()
+                
+            user_info = QLabel(f"Hola, {user_name}")
+            user_info.setStyleSheet(f"font-size: 16px; color: {colors['text_dark']}; font-weight: 600;")
             
-            # Botón cerrar (X) para volver a la pantalla principal
-            close_btn = QPushButton("✕", header)
-            close_btn.setFixedSize(40, 40)
+            # Close Button
+            close_btn = QPushButton("Salir")
             close_btn.setCursor(Qt.PointingHandCursor)
-            close_btn.setStyleSheet(
-                "QPushButton {"
-                "background-color: #404854; "
-                "color: white; "
-                "border: none; "
-                "border-radius: 6px; "
-                "font-size: 20px; "
-                "font-weight: 600;"
-                "}"
-                "QPushButton:hover {"
-                "background-color: #505864; "
-                "}"
-            )
-            close_btn.clicked.connect(instructor_win.close)
+            close_btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: {colors['primary']}; color: white; border-radius: 6px;
+                    padding: 8px 16px; font-weight: 600; font-size: 14px; border: none;
+                }}
+                QPushButton:hover {{ background-color: #1e40af; }}
+            """)
+            close_btn.clicked.connect(self.window.close)
+            
+            header_layout.addWidget(logo_container)
+            header_layout.addStretch()
+            header_layout.addWidget(user_info)
+            header_layout.addSpacing(20)
             header_layout.addWidget(close_btn)
             
             root_layout.addWidget(header)
             
-            # Contenido principal con scroll (exacto del HTML)
-            scroll = QScrollArea(instructor_win)
+            # --- MAIN CONTENT ---
+            scroll = QScrollArea()
             scroll.setWidgetResizable(True)
-            scroll.setStyleSheet(f"background-color: {BG_LIGHT_HTML}; border: none;")
             scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setStyleSheet("background: transparent;")
             
-            main_content = QWidget()
-            main_content.setStyleSheet(f"background-color: {BG_LIGHT_HTML};")
-            main_layout = QVBoxLayout(main_content)
-            main_layout.setContentsMargins(40, 20, 40, 20)  # px-4 sm:px-8 md:px-16 lg:px-40 py-5
-            main_layout.setSpacing(32)  # mb-8 = 32px (gap entre secciones)
+            content_widget = QWidget()
+            content_layout = QVBoxLayout(content_widget)
+            content_layout.setContentsMargins(40, 40, 40, 40)
+            content_layout.setSpacing(30)
             
-            # Sección de bienvenida (exacto del HTML)
-            welcome_container = QWidget(main_content)
-            welcome_container.setStyleSheet(
-                f"background-color: {CARD_BG}; "
-                f"border-radius: 12px; "
-                f"padding: 24px;"
-            )
-            welcome_layout = QHBoxLayout(welcome_container)
-            welcome_layout.setContentsMargins(0, 0, 0, 0)
-            welcome_layout.setSpacing(16)
+            # 1. Welcome Banner
+            welcome_card = QWidget()
+            welcome_card.setStyleSheet(f"""
+                background-color: {colors['primary']}; 
+                border-radius: 12px;
+            """)
+            welcome_card.setFixedHeight(120)
+            welcome_layout = QHBoxLayout(welcome_card)
+            welcome_layout.setContentsMargins(40, 0, 40, 0)
             
-            # Icono de imagen (sin círculo de fondo)
-            icon_label = QLabel(welcome_container)
-            icon_label.setAlignment(Qt.AlignCenter)
+            welcome_text = QLabel(f"Bienvenido de nuevo, {user_name}")
+            welcome_text.setStyleSheet("font-size: 28px; font-weight: 700; color: white;")
             
-            # Cargar imagen de saludo
-            image_path = "images/saludo.jpg"
-            if not os.path.isabs(image_path):
-                script_dir = os.path.dirname(os.path.abspath(__file__))
-                full_image_path = os.path.join(script_dir, image_path)
-            else:
-                full_image_path = image_path
+            date_label = QLabel(date.today().strftime("%A, %d de %B de %Y").capitalize())
+            date_label.setStyleSheet("font-size: 18px; color: rgba(255,255,255,0.8);")
             
-            if os.path.exists(full_image_path):
-                pixmap = QPixmap(full_image_path)
-                # Escalar la imagen a un tamaño adecuado (80x80 para que se vea bien)
-                scaled_pixmap = pixmap.scaled(
-                    80, 80,
-                    Qt.KeepAspectRatio,
-                    Qt.SmoothTransformation
-                )
-                icon_label.setPixmap(scaled_pixmap)
-                icon_label.setStyleSheet(
-                    "background-color: transparent; "
-                    "border: none; "
-                    "padding: 0px; "
-                    "margin: 0px;"
-                )
-                icon_label.setFixedSize(scaled_pixmap.width(), scaled_pixmap.height())
-            else:
-                # Fallback si la imagen no existe
-                icon_label.setText("👋")
-                icon_label.setStyleSheet(
-                    f"color: {PRIMARY_COLOR}; "
-                    f"font-size: 36px; "
-                    f"background-color: transparent; "
-                    f"border: none; "
-                    f"padding: 0px; "
-                    f"margin: 0px;"
-                )
+            wl_v = QVBoxLayout()
+            wl_v.setAlignment(Qt.AlignVCenter)
+            wl_v.addWidget(welcome_text)
+            wl_v.addWidget(date_label)
             
-            welcome_layout.addWidget(icon_label)
+            welcome_layout.addLayout(wl_v)
+            welcome_layout.addStretch()
+            # Add subtle icon or illustration here if available
             
-            # Título de bienvenida - SIN ENCAPSULACIÓN
-            welcome_title = QLabel("¡BIENVENIDO INSTRUCTOR!", welcome_container)
-            welcome_title.setSizePolicy(QSizePolicy.MinimumExpanding, QSizePolicy.Minimum)
-            welcome_title.setWordWrap(False)
-            welcome_title.setTextFormat(Qt.PlainText)
-            welcome_title.setOpenExternalLinks(False)
-            welcome_title.setMinimumWidth(0)
-            welcome_title.setMaximumWidth(16777215)
-            welcome_title.setMinimumHeight(0)
-            welcome_font = welcome_title.font()
-            welcome_font.setPointSize(30)
-            welcome_font.setBold(True)
-            welcome_title.setFont(welcome_font)
-            welcome_fm = QFontMetrics(welcome_font)
-            welcome_text_width = welcome_fm.horizontalAdvance("¡BIENVENIDO INSTRUCTOR!")
-            welcome_title.setMinimumWidth(welcome_text_width)
-            welcome_title.setStyleSheet(
-                f"color: {TEXT_GRAY_DARK}; "
-                f"font-size: 30px; "
-                f"font-weight: 700; "
-                f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif; "
-                f"background-color: transparent; "
-                f"border: none; "
-                f"padding: 0px; "
-                f"margin: 0px;"
-            )
-            welcome_layout.addWidget(welcome_title)
-            welcome_layout.addStretch(1)
+            content_layout.addWidget(welcome_card)
             
-            main_layout.addWidget(welcome_container)
+            # 2. Current Status Section (Grid)
+            status_label = QLabel("TU PROGRAMACIÓN DE HOY")
+            status_label.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {colors['text_dark']}; letter-spacing: 0.5px;")
+            content_layout.addWidget(status_label)
             
-            # Sección AMBIENTE ASIGNADO
-            self._show_assigned_environment_stitch_new(main_content, main_layout)
+            self._render_schedule_grid_redesigned(content_layout, colors)
             
-            scroll.setWidget(main_content)
-            root_layout.addWidget(scroll, 1)
+            content_layout.addStretch()
+            scroll.setWidget(content_widget)
+            root_layout.addWidget(scroll)
+
+            # Si hay auto_dispense pendiente, programarlo
+            if self.auto_dispense:
+                print("⏳ Programando dispensado automático en 1.5s...")
+                QTimer.singleShot(1500, self._process_auto_dispense)
             
-            # Ya está en pantalla completa real, no es necesario centrar ni mostrar
-            print("✅ Interfaz de instructor mostrada correctamente en pantalla completa real")
+            # --- CONEXIÓN RFID ---
+            # Conectar señal de RFID si el controlador existe
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                try:
+                    self.parent.arduino_controller.signals.rfid_detected.connect(self._on_rfid_detected)
+                    print("📡 Escuchando señales RFID en Interfaz de Instructor")
+                except Exception as e:
+                    print(f"⚠️ No se pudo conectar señal RFID: {e}")
+
         except Exception as e:
             print(f"❌ Error mostrando interfaz de instructor: {e}")
             import traceback
             traceback.print_exc()
-            QMessageBox.critical(self.parent, "Error", f"Error mostrando interfaz de instructor:\n{e}")
+            QMessageBox.critical(self.parent, "Error", f"Error crítico:\n{e}")
 
-    def _create_futuristic_header(self, parent, layout):
-        header = styles.create_main_frame(parent)
-        header_layout = QVBoxLayout(header)
-        icon = styles.create_title_label(header, "👨‍🏫")
-        # Obtener nombre desde KeyManager si está autenticado
-        welcome_name = "INSTRUCTOR"
+    def _on_rfid_detected(self, tag_code):
+        """Maneja la detección de un TAG RFID (Thread-Safe)"""
+        # Delegar al hilo principal usando QTimer para evitar bloqueos
+        QTimer.singleShot(0, lambda: self._process_rfid_tag(tag_code))
+        
+    def _process_rfid_tag(self, tag_code):
+        """Lógica real de procesamiento del TAG"""
+        # IMPORTANTE: Deshabilitamos el procesamiento local aquí para evitar duplicidad
+        # con el manejador global de MainWindow (_on_global_rfid_detected).
+        # El manejador global ya detecta si esta ventana está abierta, pero para devoluciones
+        # queremos que solo UNO maneje el evento.
+        
+        print(f"📡 TAG Recibido en UI: {tag_code} (Delegando a manejador global)")
+        return
+        
+        # --- CÓDIGO ANTERIOR DESHABILITADO ---
+        # print(f"📡 TAG Recibido en UI: {tag_code}")
+        # 
+        # # Evitar procesamiento múltiple
+        # if self.processing_auto_dispense:
+        #     return
+        #     
+        # # Podríamos añadir un flag _processing_rfid si fuera necesario
+        # if hasattr(self, '_processing_rfid') and self._processing_rfid:
+        #     print("⏳ Ignorando TAG: Procesamiento anterior en curso")
+        #     return
+        # self._processing_rfid = True
+
         try:
-            if self._km.current_user:
-                welcome_name = f"{self._km.current_user.get('nombres','').strip()} {self._km.current_user.get('apellidos','').strip()}".strip() or "INSTRUCTOR"
-        except Exception:
-            pass
-        title = styles.create_title_label(header, f"¡BIENVENIDO {welcome_name}!")
-        header_layout.addWidget(icon)
-        header_layout.addWidget(title)
-        layout.addWidget(header)
-
-    def _show_assigned_environment_stitch_new(self, parent, layout):
-        """Muestra la sección AMBIENTE ASIGNADO con diseño exacto del HTML de Stitch AI"""
-        PRIMARY_COLOR = "#136dec"
-        CARD_BG = "#ffffff"
-        TEXT_GRAY_DARK = "#111418"
-        TEXT_GRAY_LIGHT = "#617289"
-        BORDER_COLOR = "#f0f2f4"
-        
-        # Contenedor de tarjeta blanca (exacto del HTML) - Más padding horizontal
-        env_container = QWidget(parent)
-        env_container.setStyleSheet(
-            f"background-color: {CARD_BG}; "
-            f"border-radius: 12px;"
-        )
-        env_layout = QVBoxLayout(env_container)
-        env_layout.setContentsMargins(60, 24, 60, 24)  # left, top, right, bottom - Más espacio horizontal (60px)
-        env_layout.setSpacing(16)
-        
-        # Título con borde inferior - SIN ENCAPSULACIÓN
-        title_label = QLabel("AMBIENTE ASIGNADO", env_container)
-        title_label.setSizePolicy(QSizePolicy.MinimumExpanding, QSizePolicy.Minimum)
-        title_label.setWordWrap(False)
-        title_label.setTextFormat(Qt.PlainText)
-        title_label.setOpenExternalLinks(False)
-        title_label.setMinimumWidth(0)
-        title_label.setMaximumWidth(16777215)
-        title_label.setMinimumHeight(0)
-        title_font = title_label.font()
-        title_font.setPointSize(20)
-        title_font.setBold(True)
-        title_label.setFont(title_font)
-        title_fm = QFontMetrics(title_font)
-        title_text_width = title_fm.horizontalAdvance("AMBIENTE ASIGNADO")
-        title_label.setMinimumWidth(title_text_width)
-        title_label.setStyleSheet(
-            f"color: {TEXT_GRAY_DARK}; "
-            f"font-size: 20px; "
-            f"font-weight: 700; "
-            f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif; "
-            f"border-bottom: 1px solid {BORDER_COLOR}; "
-            f"padding-bottom: 16px; "
-            f"margin-bottom: 16px; "
-            f"background-color: transparent; "
-            f"border-left: none; "
-            f"border-right: none; "
-            f"border-top: none; "
-            f"padding-left: 0px; "
-            f"padding-right: 0px; "
-            f"padding-top: 0px; "
-            f"margin-left: 0px; "
-            f"margin-right: 0px; "
-            f"margin-top: 0px;"
-        )
-        env_layout.addWidget(title_label)
-        
-        # Lista de elementos del ambiente (exacto del HTML) - Usar imágenes si existen
-        details = [
-            ("images/aula.jpg", "🚪", "Aula", "505", "#10b981"),  # green-500 (door_open)
-            ("images/equipos.jpg", "💻", "Equipos", "25 Computadores", "#3b82f6"),  # blue-500 (desktop_windows)
-            ("images/capacidad.jpg", "👥", "Capacidad", "30 Estudiantes", "#8b5cf6"),  # purple-500 (groups)
-            ("images/conectividad.jpg", "📶", "Conectividad", "Disponible", "#14b8a6"),  # teal-500 (wifi)
-            ("images/recursos.jpg", "📹", "Recursos", "Video Beam", "#f97316"),  # orange-500 (video_camera_front)
-        ]
-        
-        for icon_path, icon_emoji, label, value, icon_color in details:
-            row = QWidget(env_container)
-            row.setMinimumHeight(56)  # min-h-14 = 56px
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)  # Los márgenes se manejan en el contenedor padre
-            row_layout.setSpacing(16)
+            # 1. Buscar llave asociada al TAG
+            with db_connect() as cnx:
+                cur = cnx.cursor(dictionary=True)
+                cur.execute("SELECT * FROM `keys` WHERE tag_code = %s", (tag_code,))
+                key_data = cur.fetchone()
+                cur.close()
             
-            # Icono - Usar imagen si existe, sino emoji con contenedor circular
-            is_image = False
-            icon_label = QLabel(row)
-            icon_label.setAlignment(Qt.AlignCenter)
+            if not key_data:
+                print(f"⚠️ Tag {tag_code} no registrado")
+                desktop_alert_system.show_generic_error("TAG NO REGISTRADO", f"El dispositivo {tag_code} no está asociado a ninguna llave.")
+                self._processing_rfid = False
+                return
             
-            # Verificar si es una ruta de imagen y si existe
-            if isinstance(icon_path, str) and icon_path.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.svg')):
-                # Obtener la ruta absoluta
-                if not os.path.isabs(icon_path):
-                    script_dir = os.path.dirname(os.path.abspath(__file__))
-                    full_image_path = os.path.join(script_dir, icon_path)
+            key_id = key_data['id']
+            key_label = key_data.get('codigo_llave') or key_data.get('label') or "Desconocida"
+            
+            print(f"🔑 Tag corresponde a llave: {key_label} (ID: {key_id})")
+            
+            # 2. Verificar si la llave está PRESTADA (tiene asignación activa)
+            from src.utils.db_utils import get_active_key_assignment_by_key_id, return_key_from_person
+            assignment = get_active_key_assignment_by_key_id(key_id)
+            
+            if not assignment:
+                # Si no hay asignación activa, tal vez la llave ESTÁ disponible y el usuario la está devolviendo por error?
+                # O tal vez queremos dispensarla? (Por ahora asumimos devolución)
+                print(f"⚠️ Llave {key_label} no figura como prestada.")
+                # desktop_alert_system.show_generic_error("LLAVE NO PRESTADA", f"La llave {key_label} ya figura como disponible.")
+                
+                # Check if it is "Limbo" (dispensed but no assignment) - handled by get_active_key_assignment_by_key_id fallback
+                # If we are here, it means check failed or key is really IDLE
+                
+                if key_data.get('status') in ('dispensed', 'IN_USE'):
+                     # Force return anyway for limbo keys
+                     print("🔧 Llave en estado inconsistente/limbo. Forzando devolución.")
+                     assignment = {'id': -1 * key_id, 'personal_id': 0, 'nombres': 'Limbo', 'apellidos': 'User'}
                 else:
-                    full_image_path = icon_path
+                     desktop_alert_system.show_generic_error("Información", f"La llave {key_label} ya está en el sistema.")
+                     self._processing_rfid = False
+                     return
+            
+            # 3. Procesar Devolución
+            assignment_id = assignment['id']
+            person_name = f"{assignment.get('nombres','')} {assignment.get('apellidos','')}"
+            
+            print(f"✅ Llave prestada a: {person_name}. Iniciando devolución...")
+            
+            # Mostrar alerta visual INMEDIATA (no esperar a DB/Arduino)
+            desktop_alert_system.show_fingerprint_success_alert(f"Devolviendo: {key_label}")
+            QApplication.processEvents() # Actualizar UI
+            
+            # 4. Mover motor (Síncrono, puede tomar 1-2s)
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                # Obtener ángulo desde wheel_slots
+                angle = 0.0
+                try:
+                    with db_connect() as cnx2:
+                        cur2 = cnx2.cursor()
+                        cur2.execute("SELECT angle_deg FROM wheel_slots WHERE current_key_id = %s LIMIT 1", (key_id,))
+                        res_angle = cur2.fetchone()
+                        if res_angle:
+                            angle = float(res_angle[0])
+                except Exception as e_angle:
+                     print(f"⚠️ Error obteniendo ángulo para llave {key_id}: {e_angle}")
+
+                # Usar move_to_angle para que abra puerta y quede esperando
+                print(f"🔄 Moviendo motor a {angle}° para devolución...")
+                self.parent.arduino_controller.move_to_angle(angle)
+            
+            # --- NUEVA LÓGICA INTERACTIVA DE DEVOLUCIÓN ---
+            def proceed_after_return():
+                print("✅ Confirmación aceptada. Cerrando puerta y enviando a origen...")
+                if self.parent and hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                    self.parent.arduino_controller.close_and_home()
                 
-                if os.path.exists(full_image_path):
-                    is_image = True
-                    # Cargar y escalar la imagen (más grande para que se vea mejor)
-                    pixmap = QPixmap(full_image_path)
-                    # Escalar a 48x48 (más grande que antes)
-                    scaled_pixmap = pixmap.scaled(
-                        48, 48,
-                        Qt.KeepAspectRatio,
-                        Qt.SmoothTransformation
-                    )
-                    icon_label.setPixmap(scaled_pixmap)
-                    icon_label.setStyleSheet(
-                        "background-color: transparent; "
-                        "border: none; "
-                        "padding: 0px; "
-                        "margin: 0px;"
-                    )
-                    icon_label.setFixedSize(scaled_pixmap.width(), scaled_pixmap.height())
-            
-            # Si no es imagen o no existe, usar emoji con contenedor circular
-            if not is_image:
-                icon_container = QWidget(row)
-                icon_container.setFixedSize(40, 40)
-                icon_container.setStyleSheet(
-                    f"background-color: {BORDER_COLOR}; "
-                    f"border-radius: 8px;"
-                )
-                icon_layout = QVBoxLayout(icon_container)
-                icon_layout.setContentsMargins(0, 0, 0, 0)
-                icon_layout.setAlignment(Qt.AlignCenter)
+                # 5. Registrar devolución en BD local (db_utils)
+                print(f"💾 Registrando devolución en base de datos local...")
+                ok = return_key_from_person(assignment_id, "Devolución por RFID")
                 
-                emoji_label = QLabel(icon_emoji, icon_container)
-                emoji_label.setAlignment(Qt.AlignCenter)
-                emoji_label.setStyleSheet(
-                    f"color: {icon_color}; "
-                    f"font-size: 20px; "
-                    f"background-color: transparent; "
-                    f"border: none; "
-                    f"padding: 0px; "
-                    f"margin: 0px;"
-                )
-                icon_layout.addWidget(emoji_label)
-                row_layout.addWidget(icon_container)
-            else:
-                # Si es imagen, agregarla directamente sin contenedor
-                row_layout.addWidget(icon_label)
-            
-            # Label del ambiente - SIN ENCAPSULACIÓN, alineado a la izquierda
-            label_widget = QLabel(label, row)
-            label_widget.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Minimum)
-            label_widget.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-            label_widget.setWordWrap(False)
-            label_widget.setTextFormat(Qt.PlainText)
-            label_widget.setOpenExternalLinks(False)
-            label_widget.setMinimumWidth(0)
-            label_widget.setMaximumWidth(16777215)
-            label_widget.setMinimumHeight(0)
-            font = label_widget.font()
-            font.setPointSize(16)
-            label_widget.setFont(font)
-            fm = QFontMetrics(font)
-            text_width = fm.horizontalAdvance(label)
-            label_widget.setMinimumWidth(text_width)
-            label_widget.setStyleSheet(
-                f"color: {TEXT_GRAY_DARK}; "
-                f"font-size: 16px; "
-                f"font-weight: 400; "
-                f"background-color: transparent; "
-                f"border: none; "
-                f"padding: 0px; "
-                f"margin: 0px;"
+                if ok:
+                     print("✅ Devolución registrada localmente")
+                     desktop_alert_system.show_key_returned_alert(key_label, person_name)
+                     
+                     # Actualizar UI si es necesario
+                     from datetime import date
+                     day_str = date.today().strftime('%Y-%m-%d')
+                     if day_str in self._status_by_day:
+                         self._status_by_day[day_str] = False
+                         self._populate_day(day_str)
+                else:
+                     print("❌ Fallo al registrar devolución local")
+                     desktop_alert_system.show_generic_error("Error", "No se pudo registrar la devolución en base de datos")
+
+                if hasattr(self, 'window') and self.window:
+                    self.window.close()
+
+            def cancel_return():
+                print("❌ Devolución cancelada. Cerrando puerta y enviando a origen sin cambiar estado de la llave...")
+                if self.parent and hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                    self.parent.arduino_controller.close_and_home()
+
+                if hasattr(self, 'window') and self.window:
+                    self.window.close()
+
+            from src.interfaces.dialog_utils import show_confirm
+            show_confirm(
+                parent=self.parent,
+                title="Devolución de Llave",
+                message=f"La compuerta está abierta.\n¿Confirma que ya ingresó la llave asignada a {person_name}?",
+                on_confirm_callback=proceed_after_return,
+                confirm_text="Sí, ya la devolví",
+                on_cancel_callback=cancel_return
             )
-            row_layout.addWidget(label_widget)
-            row_layout.addStretch(1)  # Espacio flexible para empujar el valor a la derecha
-            
-            # Valor en azul primario - SIN ENCAPSULACIÓN, alineado a la derecha
-            value_widget = QLabel(value, row)
-            value_widget.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Minimum)
-            value_widget.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            value_widget.setWordWrap(False)
-            value_widget.setTextFormat(Qt.PlainText)
-            value_widget.setOpenExternalLinks(False)
-            value_widget.setMinimumWidth(0)
-            value_widget.setMaximumWidth(16777215)
-            value_widget.setMinimumHeight(0)
-            value_font = value_widget.font()
-            value_font.setPointSize(16)
-            value_font.setBold(True)
-            value_widget.setFont(value_font)
-            value_fm = QFontMetrics(value_font)
-            value_text_width = value_fm.horizontalAdvance(value)
-            value_widget.setMinimumWidth(value_text_width)
-            value_widget.setStyleSheet(
-                f"color: {PRIMARY_COLOR}; "
-                f"font-size: 16px; "
-                f"font-weight: 700; "
-                f"background-color: transparent; "
-                f"border: none; "
-                f"padding: 0px; "
-                f"margin: 0px;"
-            )
-            row_layout.addWidget(value_widget, 0, Qt.AlignRight)  # Alinear a la derecha
-            
-            env_layout.addWidget(row)
+
+        except Exception as e:
+            print(f"❌ Error procesando RFID: {e}")
+            import traceback
+            traceback.print_exc()
+            desktop_alert_system.show_generic_error("Error RFID", str(e))
+        finally:
+            self._processing_rfid = False
+
+    def _process_auto_dispense(self):
+        """Procesa el dispensado automático después de cargar la interfaz"""
+        from src.utils.db_utils import log_desktop_access
         
-        layout.addWidget(env_container)
+        if not self._km.current_user or self.processing_auto_dispense:
+            return
+
+        self.processing_auto_dispense = True
+        self.auto_dispense = False # Consumir flag
+        
+        try:
+            user_db_id = self._km.current_user['id']
+            biometric_id = self._km.current_user.get('biometric_id')
+            
+            # Fallback si no hay biometric_id (aunque debería haber si está registrado)
+            if not biometric_id:
+                print(f"⚠️ Usuario {user_db_id} no tiene biometric_id. Usando ID numérico.")
+                biometric_id = str(user_db_id)
+                
+            full_name = f"{self._km.current_user.get('nombres', '')} {self._km.current_user.get('apellidos', '')}"
+            
+            print(f"🔄 Iniciando proceso de auto-dispensado para {full_name} (Biometric ID: {biometric_id})")
+            
+            # 1. Autenticación vía API
+            try:
+                auth_response = authenticate_biometric_id(biometric_id)
+            except Exception as e:
+                print(f"❌ Error API: {e}")
+                log_desktop_access(biometric_id, user_db_id, "API_ERROR", str(e))
+                self.processing_auto_dispense = False
+                return
+
+            if auth_response and auth_response.get("authorized"):
+                # Autorizado
+                key_info = auth_response.get("key", {})
+                slot_info = auth_response.get("slot", {})
+                command = auth_response.get("command", {})
+                
+                key_id = key_info.get("id")
+                slot_id = slot_info.get("id")
+                rotate_to = command.get("rotate_to")
+                
+                print(f"✅ Autorizado. Dispensar Key {key_id} (Slot {slot_id}) a {rotate_to}°")
+                desktop_alert_system.show_fingerprint_success_alert(f"Acceso Concedido: {full_name}")
+                
+                # Mover Arduino
+                if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller and rotate_to is not None:
+                    def move_motor_action():
+                        try:
+                            rotate_float = float(rotate_to)
+                            print(f"🔄 Moviendo motor a {rotate_float}°...")
+                            if self.parent.arduino_controller.move_to_angle(rotate_float):
+                                print(f"✅ Motor movido exitosamente")
+                                
+                                # --- LÓGICA INTERACTIVA CON SERVO ---
+                                def proceed_after_pickup():
+                                    print("✅ Confirmación aceptada. Registrando entrega, cerrando puerta y enviando a origen...")
+                                    
+                                    # 1. Registro local de entrega solo SI confirma el retiro
+                                    try:
+                                        from src.utils.db_utils import assign_key_to_person, get_active_key_assignment_by_key_id
+                                        current_assignment = get_active_key_assignment_by_key_id(key_id)
+                                        is_historical = current_assignment and current_assignment.get('estado') == 'HISTORICAL'
+                                        
+                                        if not current_assignment or is_historical or current_assignment.get('personal_id') != user_db_id:
+                                            print(f"💾 Registrando entrega localmente para {full_name} (Key {key_id})")
+                                            assign_key_to_person(user_db_id, key_id, slot_id)
+                                        else:
+                                            print(f"⚠️ La llave {key_id} ya figura asignada activamente a {full_name}. Se omite nuevo registro.")
+                                    except Exception as e_log:
+                                        print(f"⚠️ Error registrando entrega local: {e_log}")
+
+                                    # 2. Mover hardware a 0 (Home) y cerrar servo
+                                    if self.parent and hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                                        self.parent.arduino_controller.close_and_home()
+                                    
+                                    # 3. Confirmar al servidor API
+                                    self._confirm_dispense_action(key_id, slot_id, full_name)
+
+                                    if hasattr(self, 'window') and self.window:
+                                        self.window.close()
+
+                                def cancel_pickup():
+                                    print("❌ Retiro cancelado. Cerrando puerta y enviando a origen sin cambiar estado de la llave...")
+                                    if self.parent and hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                                        self.parent.arduino_controller.close_and_home()
+
+                                    if hasattr(self, 'window') and self.window:
+                                        self.window.close()
+
+                                from src.interfaces.dialog_utils import show_confirm
+                                show_confirm(
+                                    parent=self.parent,
+                                    title="Llave Lista para Retiro",
+                                    message=f"La compuerta está abierta.\n¿Confirma que ha retirado la llave asignada para {full_name}?",
+                                    on_confirm_callback=proceed_after_pickup,
+                                    confirm_text="Sí, ya la retiré",
+                                    on_cancel_callback=cancel_pickup
+                                )
+                            else:
+                                print(f"❌ Falló movimiento del motor")
+                                desktop_alert_system.show_generic_error("Error Hardware", "Dispensador desconectado físicamente")
+                                log_desktop_access(biometric_id, user_db_id, "HARDWARE_ERROR", "Motor move failed")
+                        except Exception as ex:
+                            print(f"❌ Error moviendo motor: {ex}")
+                            err_str = str(ex)
+                            log_desktop_access(biometric_id, user_db_id, "HARDWARE_ERROR", err_str[:150] + "...") # Evitar Data too long SQL
+                    
+                    # Ejecutar movimiento tras breve pausa
+                    QTimer.singleShot(1000, move_motor_action)
+                else:
+                    print(f"⚠️ No hay controlador Arduino o ángulo inválido")
+                    log_desktop_access(biometric_id, user_db_id, "CONFIG_ERROR", "No Arduino controller")
+            else:
+                # Denegado
+                message = auth_response.get("message", "No autorizado")
+                reason = auth_response.get("reason", "UNKNOWN")
+                
+                # LOG DE FALLO
+                log_desktop_access(biometric_id, user_db_id, "AUTH_DENIED", f"{reason} - {message}")
+                
+                if reason == "NO_ACTIVE_SCHEDULE":
+                    print(f"⛔ Fuera de Horario: {full_name}")
+                    desktop_alert_system.show_access_denied_alert("SIN PROGRAMACIÓN", full_name)
+                else:
+                    print(f"⛔ Acceso denegado: {message}")
+                    desktop_alert_system.show_access_denied_alert(message, full_name)
+
+        except Exception as e:
+            print(f"❌ Error en auto-dispense: {e}")
+            import traceback
+            traceback.print_exc()
+        finally:
+            self.processing_auto_dispense = False
+
+    def _confirm_dispense_action(self, key_id, slot_id, user_name):
+        """Confirma la entrega de la llave tras el tiempo de retiro"""
+        try:
+            if confirm_dispense(key_id, slot_id):
+                print("✅ Entrega confirmada en servidor")
+                desktop_alert_system.show_fingerprint_success_alert(f"Llave entregada a {user_name}")
+            else:
+                print("⚠️ Error confirmando entrega")
+        except Exception as e:
+            print(f"❌ Error en confirmación: {e}")
+
+    def _render_schedule_grid_redesigned(self, parent_layout, colors):
+        from src.utils.db_utils import get_daily_programming_from_db
+        from datetime import date, datetime, timedelta, time
+        
+        grid = QGridLayout()
+        grid.setSpacing(20)
+        
+        # --- DATA FETCHING & LOGIC FIX ---
+        current_class = None
+        next_class = None
+        status_msg = "No tienes asignaciones por ahora."
+        
+        try:
+            person_id = self._km.current_user.get('id') if self._km.current_user else None
+            # person_id = 144122 # DEBUG HARDCODED if needed for testing
+            
+            if person_id:
+                today_str = date.today().strftime("%Y-%m-%d")
+                schedule = get_daily_programming_from_db(today_str, person_id)
+                
+                # --- TIME NORMALIZATION HELPER ---
+                def normalize_time(t):
+                    if isinstance(t, timedelta):
+                        total_seconds = int(t.total_seconds())
+                        hours = total_seconds // 3600
+                        minutes = (total_seconds % 3600) // 60
+                        return time(hours, minutes)
+                    elif isinstance(t, str):
+                        try: return datetime.strptime(t, "%H:%M:%S").time()
+                        except: pass
+                    return t # Already time or None
+
+                # Normalize schedule items
+                valid_schedule = []
+                for item in schedule:
+                    item['start_time_obj'] = normalize_time(item.get('start_time'))
+                    item['end_time_obj'] = normalize_time(item.get('end_time'))
+                    if item['start_time_obj'] and item['end_time_obj']:
+                        valid_schedule.append(item)
+                
+                # Sort
+                valid_schedule.sort(key=lambda x: x['start_time_obj'])
+                
+                now = datetime.now().time()
+                
+                # Find Current and Next
+                for item in valid_schedule:
+                    s = item['start_time_obj']
+                    e = item['end_time_obj']
+                    if s <= now <= e:
+                        current_class = item
+                        break
+                    if s > now and next_class is None:
+                        next_class = item
+                
+                # Fallbck: if no current/next but list exists, maybe user arrived late?
+                # Or just show the last one? Let's just stick to Current/Next logic.
+                
+            else:
+                status_msg = "Error: Usuario no identificado."
+                
+        except Exception as e:
+            print(f"Error logic: {e}")
+            status_msg = "Error al cargar datos."
+
+        # --- RENDER CARDS ---
+        
+        # If we have a current class, show big details
+        if current_class:
+            self._create_main_class_card(grid, current_class, "CLASE ACTUAL", colors, active=True)
+            if next_class:
+                self._create_secondary_class_card(grid, next_class, "SIGUIENTE CLASE", colors, row=0, col=1)
+        
+        elif next_class:
+             # No active class, but upcoming
+            self._create_main_class_card(grid, next_class, "PRÓXIMA CLASE", colors, active=False)
+        
+        else:
+            # Empty State
+            empty_widget = QWidget()
+            empty_widget.setStyleSheet(f"background-color: white; border-radius: 12px; border: 1px dashed {colors['text_light']};")
+            empty_layout = QVBoxLayout(empty_widget)
+            empty_layout.setContentsMargins(40, 60, 40, 60)
+            
+            msg = QLabel(status_msg if not valid_schedule else "¡Has terminado por hoy! No hay más clases programadas.")
+            msg.setAlignment(Qt.AlignCenter)
+            msg.setStyleSheet(f"font-size: 18px; color: {colors['text_light']};")
+            empty_layout.addWidget(msg)
+            
+            grid.addWidget(empty_widget, 0, 0, 1, 2)
+
+        parent_layout.addLayout(grid)
+
+    def _create_main_class_card(self, grid, data, title, colors, active=True):
+        card = QWidget()
+        card.setStyleSheet(f"""
+            QWidget {{
+                background-color: white; 
+                border-radius: 12px;
+                border-left: 6px solid {colors['success'] if active else colors['accent']};
+            }}
+        """)
+        # Shadow effect (optional, might be heavy)
+        
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(30, 25, 30, 25)
+        layout.setSpacing(15)
+        
+        # Header
+        header_lbl = QLabel(title)
+        header_lbl.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {colors['text_light']}; letter-spacing: 1px;")
+        layout.addWidget(header_lbl)
+        
+        # Environment Name
+        env_name = data.get('environment_name') or "Sin Nombre"
+        env_lbl = QLabel(env_name)
+        env_lbl.setStyleSheet(f"font-size: 32px; font-weight: 800; color: {colors['text_dark']};")
+        layout.addWidget(env_lbl)
+        
+        # Time
+        s = data['start_time_obj'].strftime("%I:%M %p")
+        e = data['end_time_obj'].strftime("%I:%M %p")
+        time_lbl = QLabel(f"⏰ {s} - {e}")
+        time_lbl.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {colors['primary']};")
+        layout.addWidget(time_lbl)
+        
+        # Details Grid
+        details_widget = QWidget()
+        dl = QGridLayout(details_widget)
+        dl.setContentsMargins(0, 10, 0, 0)
+        dl.setVerticalSpacing(10)
+        
+        # Helper for details
+        def add_detail(row, icon, label, value):
+            i = QLabel(icon)
+            i.setStyleSheet("font-size: 18px;")
+            l = QLabel(label)
+            l.setStyleSheet(f"font-size: 14px; color: {colors['text_light']};")
+            v = QLabel(str(value))
+            v.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {colors['text_dark']};")
+            dl.addWidget(i, row, 0)
+            dl.addWidget(l, row, 1)
+            dl.addWidget(v, row, 2)
+            
+        add_detail(0, "📚", "Programa:", data.get('program_name') or "Formación Titulada")
+        add_detail(1, "👥", "Competencia:", data.get('competence_name') or "No registrada")
+        
+        layout.addWidget(details_widget)
+        layout.addStretch()
+        
+        grid.addWidget(card, 0, 0)
+
+    def _create_secondary_class_card(self, grid, data, title, colors, row, col):
+        card = QWidget()
+        card.setStyleSheet(f"""
+            QWidget {{
+                background-color: white; 
+                border-radius: 12px;
+                border: 1px solid #e5e7eb;
+            }}
+        """)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 20, 20, 20)
+        
+        header_lbl = QLabel(title)
+        header_lbl.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {colors['text_light']}; uppercase;")
+        layout.addWidget(header_lbl)
+        
+        env_lbl = QLabel(data.get('environment_name') or "Sin Nombre")
+        env_lbl.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {colors['text_dark']}; margin-top: 5px;")
+        layout.addWidget(env_lbl)
+        
+        s = data['start_time_obj'].strftime("%I:%M %p")
+        time_lbl = QLabel(f"{s}")
+        time_lbl.setStyleSheet(f"font-size: 16px; color: {colors['primary']}; font-weight: 600;")
+        layout.addWidget(time_lbl)
+        
+        layout.addStretch()
+        grid.addWidget(card, row, col)
+
 
     def _show_assigned_environment_stitch(self, parent, layout):
         """Muestra la sección AMBIENTE ASIGNADO con diseño Stitch AI"""
@@ -1260,31 +1498,64 @@ class InstructorInterface:
                         except Exception:
                             pass
                 
-                # obtener código de llave para mostrar en alertas
+                # obtener código de llave y key_id para mostrar en alertas
                 key_code = None
+                key_id_val = None
                 try:
                     assignment_obj = next(a for a in assignments if a['id'] == assignment_id)
                     key_code = assignment_obj.get('llave_codigo')
+                    key_id_val = assignment_obj.get('llave_id')
                 except Exception:
                     pass
-                ok = self._return_key_directly(assignment_id, f"Devolución: {day} {time_range} - {title} ({room})")
-                if ok:
-                    # 🤖 ENVIAR COMANDO AL ARDUINO PARA MOVER MOTOR
-                    self._send_arduino_command(assignment_id, "DEVOLVER")
-                    
+
+                # Mover Arduino
+                if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller and key_id_val is not None:
+                    # Obtener ángulo
+                    angle = 0.0
                     try:
-                        from src.core.desktop_alerts import desktop_alert_system
-                        desktop_alert_system.show_key_returned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
-                    except Exception:
-                        if key_code:
-                            QMessageBox.information(self.parent, "✅ Llave devuelta", f"Se devolvió la llave {key_code} correctamente")
-                        else:
-                            QMessageBox.information(self.parent, "✅ Llave devuelta", "Devolución registrada correctamente")
-                    # Actualizar estado visual: pendiente
-                    self._status_by_day[day] = False
-                    self._populate_day(day)
-                else:
-                    QMessageBox.critical(self.parent, "❌ Error", "No se pudo registrar la devolución")
+                        from src.utils.db_utils import db_connect
+                        with db_connect() as cnx2:
+                            cur2 = cnx2.cursor()
+                            cur2.execute("SELECT angle_deg FROM wheel_slots WHERE current_key_id = %s LIMIT 1", (key_id_val,))
+                            res_angle = cur2.fetchone()
+                            if res_angle:
+                                angle = float(res_angle[0])
+                    except Exception as e_angle:
+                        print(f"⚠️ Error obteniendo ángulo para llave {key_id_val}: {e_angle}")
+
+                    print(f"🔄 Moviendo motor a {angle}° para devolución mediante botón UI...")
+                    self.parent.arduino_controller.move_to_angle(angle)
+
+                def proceed_after_ui_return():
+                    print("✅ Confirmación aceptada. Cerrando puerta y enviando a origen...")
+                    if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                        self.parent.arduino_controller.close_and_home()
+                    
+                    ok = self._return_key_directly(assignment_id, f"Devolución: {day} {time_range} - {title} ({room})")
+                    if ok:
+                        try:
+                            from src.core.desktop_alerts import desktop_alert_system
+                            desktop_alert_system.show_key_returned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
+                        except Exception:
+                            if key_code:
+                                QMessageBox.information(self.parent, "✅ Llave devuelta", f"Se devolvió la llave {key_code} correctamente")
+                            else:
+                                QMessageBox.information(self.parent, "✅ Llave devuelta", "Devolución registrada correctamente")
+                        
+                        # Actualizar estado visual: pendiente
+                        self._status_by_day[day] = False
+                        self._populate_day(day)
+                    else:
+                        QMessageBox.critical(self.parent, "❌ Error", "No se pudo registrar la devolución")
+
+                from src.interfaces.dialog_utils import show_confirm
+                show_confirm(
+                    parent=self.parent,
+                    title="Devolución de Llave",
+                    message=f"La compuerta está abierta.\n¿Confirma que ya ingresó la llave asignada?",
+                    on_confirm_callback=proceed_after_ui_return,
+                    confirm_text="Sí, ya la devolví"
+                )
                 return
             except Exception as e:
                 QMessageBox.warning(self.parent, "⚠️", f"No fue posible completar la operación: {e}")
@@ -1326,24 +1597,64 @@ class InstructorInterface:
                     except Exception:
                         pass
             
-            # obtener código de llave para mostrar en mensajes
+            # obtener código de llave y key_id para mostrar en alertas
             key_code = None
+            key_id_val = None
             try:
                 assignment_obj = next(a for a in assignments if a['id'] == assignment_id)
                 key_code = assignment_obj.get('llave_codigo')
+                key_id_val = assignment_obj.get('llave_id')
             except Exception:
                 pass
-            ok = self._return_key_directly(assignment_id, f"Devolución: {day} {time_range} - {title} ({room})")
-            if ok:
-                # 🤖 ENVIAR COMANDO AL ARDUINO PARA MOVER MOTOR
-                self._send_arduino_command(assignment_id, "DEVOLVER")
+            
+            # Mover Arduino
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller and key_id_val is not None:
+                # Obtener ángulo
+                angle = 0.0
+                try:
+                    from src.utils.db_utils import db_connect
+                    with db_connect() as cnx2:
+                        cur2 = cnx2.cursor()
+                        cur2.execute("SELECT angle_deg FROM wheel_slots WHERE current_key_id = %s LIMIT 1", (key_id_val,))
+                        res_angle = cur2.fetchone()
+                        if res_angle:
+                            angle = float(res_angle[0])
+                except Exception as e_angle:
+                    print(f"⚠️ Error obteniendo ángulo para llave {key_id_val}: {e_angle}")
+
+                print(f"🔄 Moviendo motor a {angle}° para devolución mediante huella UI...")
+                self.parent.arduino_controller.move_to_angle(angle)
+
+            def proceed_after_fp_return():
+                print("✅ Confirmación aceptada. Cerrando puerta y enviando a origen...")
+                if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                    self.parent.arduino_controller.close_and_home()
                 
-                if key_code:
-                    QMessageBox.information(self.parent, "✅ Llave devuelta", f"Se devolvió la llave {key_code} correctamente")
+                ok = self._return_key_directly(assignment_id, f"Devolución: {day} {time_range} - {title} ({room})")
+                if ok:
+                    try:
+                        from src.core.desktop_alerts import desktop_alert_system
+                        desktop_alert_system.show_key_returned_alert(key_code, f"{user['nombres']} {user['apellidos']}")
+                    except Exception:
+                        if key_code:
+                            QMessageBox.information(self.parent, "✅ Llave devuelta", f"Se devolvió la llave {key_code} correctamente")
+                        else:
+                            QMessageBox.information(self.parent, "✅ Llave devuelta", "Devolución registrada correctamente")
+                    
+                    # Actualizar estado visual: pendiente
+                    self._status_by_day[day] = False
+                    self._populate_day(day)
                 else:
-                    QMessageBox.information(self.parent, "✅ Llave devuelta", "Devolución registrada correctamente")
-            else:
-                QMessageBox.critical(self.parent, "❌ Error", "No se pudo registrar la devolución")
+                    QMessageBox.critical(self.parent, "❌ Error", "No se pudo registrar la devolución")
+
+            from src.interfaces.dialog_utils import show_confirm
+            show_confirm(
+                parent=self.parent,
+                title="Devolución de Llave",
+                message=f"La compuerta está abierta.\n¿Confirma que ya ingresó la llave asignada?",
+                on_confirm_callback=proceed_after_fp_return,
+                confirm_text="Sí, ya la devolví"
+            )
         finally:
             progress.close()
 

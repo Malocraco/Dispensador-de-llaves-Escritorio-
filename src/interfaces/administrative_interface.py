@@ -436,11 +436,12 @@ class AdministrativeInterface:
             return []
 
     def _access_environment(self, environment_id, environment_name):
-        QMessageBox.information(
-            self.parent,
-            "🚪 ACCESO AL AMBIENTE",
-            f"Ambiente: {environment_name}\nID: {environment_id}\n\nEl sistema está configurando el acceso administrativo para este ambiente.\nPor favor, espere la confirmación del sistema."
-        )
+        from src.interfaces.dialog_utils import show_toast
+        text = f"Ha seleccionado: {environment_name}\n\nEl sistema está configurado para gestionar este ambiente."
+        if environment_id:
+            text = f"Ha seleccionado: {environment_name}\nID del ambiente: {environment_id}\n\nEl sistema está configurado para gestionar este ambiente."
+        
+        show_toast(self.parent, "🏢 AMBIENTE SELECCIONADO", text, "info")
         
         # Aquí se integraría con la lógica del sistema original
         # para configurar el acceso administrativo al ambiente seleccionado

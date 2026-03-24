@@ -12,9 +12,14 @@ import threading
 from typing import Optional, Dict, Any, Tuple
 from datetime import datetime
 
+from src.config.settings import settings
 from src.config.config import ARDUINO_PORT_DEFAULT, ARDUINO_BAUD_DEFAULT, DEFAULT_DWELL
 from src.utils.db_utils import get_available_keys, get_environments, db_connect
 from src.utils.utils import _import_serial, log_file
+from PySide6.QtCore import QObject, Signal
+
+class ArduinoSignals(QObject):
+    rfid_detected = Signal(str)
 
 class ArduinoController:
     """Controlador para Arduino con motor NEMA17"""
@@ -27,95 +32,205 @@ class ArduinoController:
         self.current_position = 0
         self.is_moving = False
         
+        # Señales para eventos asíncronos (RFID)
+        self.signals = ArduinoSignals()
+        self._stop_reader = False
+        self._pause_reader = False # Nueva bandera para pausar lector durante comandos síncronos
+        self._reader_thread = None
+        
+    
     def connect(self) -> bool:
-        """Conecta al Arduino por puerto serial"""
+        """Conecta al Arduino por puerto serial con auto-escaneo"""
         try:
             serial, err = _import_serial()
             if not serial:
-                print(f"❌ Error: PySerial no disponible: {err}")
+                print(f"Error: PySerial no disponible: {err}")
                 return False
             
-            print(f"🔌 Conectando al Arduino en {self.port}...")
-            self.serial_connection = serial.Serial(
-                port=self.port,
-                baudrate=self.baud,
-                timeout=5.0
-            )
+            # Lista de puertos a intentar: configurar + comunes
+            ports_to_try = [self.port, "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "/dev/ttyUSB0", "/dev/ttyACM0"]
             
-            # Esperar a que Arduino esté listo
-            time.sleep(2)
+            # Intentar excluir el puerto del sensor de huellas
+            from src.config.settings import settings
+            fingerprint_port = settings.fingerprint_port_default
             
-            # Verificar conexión
-            if self._test_connection():
-                self.connected = True
-                print(f"✅ Arduino conectado en {self.port}")
-                log_file(f"✅ Arduino conectado en {self.port}")
-                return True
-            else:
-                print("❌ Error: No se pudo establecer comunicación con Arduino")
-                return False
+            # Filtrar puertos: eliminar duplicados y excluir puerto de huella
+            ports_to_try = list(dict.fromkeys(ports_to_try))
+            if fingerprint_port in ports_to_try:
+                # Solo excluir si no es el mismo que el puerto configurado para Arduino (caso raro de mala config)
+                if fingerprint_port != self.port:
+                    if fingerprint_port in ports_to_try:
+                        ports_to_try.remove(fingerprint_port)
+            
+            for port in ports_to_try:
+                try:
+                    print(f"Intentando conectar al Arduino en {port}...")
+                    self.serial_connection = serial.Serial(
+                        port=port,
+                        baudrate=self.baud,
+                        timeout=5.0
+                    )
+                    
+                    # Esperar a que Arduino esté listo (bootloader)
+                    time.sleep(4)
+                    
+                    # Verificar conexión
+                    if self._test_connection():
+                        self.connected = True
+                        self.port = port
+                        print(f"Arduino conectado en {self.port}")
+                        log_file(f"Arduino conectado en {self.port}")
+                        
+                        # Iniciar hilo de lectura
+                        self._start_reader_thread()
+                        return True
+                    else:
+                        self.serial_connection.close()
+                        
+                except Exception as e:
+                    print(f"Fallo conexion en {port}: {e}")
+            
+            print("Error: No se pudo establecer comunicacion con Arduino en ningun puerto")
+            return False
                 
         except Exception as e:
-            print(f"❌ Error conectando al Arduino: {e}")
-            log_file(f"❌ Error conectando al Arduino: {e}")
+            print(f"Error critico conectando al Arduino: {e}")
+            log_file(f"Error critico conectando al Arduino: {e}")
             return False
+
+    def reconnect(self) -> bool:
+        """Intenta reconectar al Arduino"""
+        print("Intentando reconexion al Arduino...")
+        self.disconnect()
+        time.sleep(1)
+        return self.connect()
     
     def disconnect(self):
         """Desconecta del Arduino"""
         try:
+            self._stop_reader = True
+            if self._reader_thread and self._reader_thread.is_alive():
+                self._reader_thread.join(timeout=1.0)
+                
             if self.serial_connection and self.serial_connection.is_open:
                 self.serial_connection.close()
             self.connected = False
-            print("🔌 Arduino desconectado")
-            log_file("🔌 Arduino desconectado")
+            print("Arduino desconectado")
+            log_file("Arduino desconectado")
+            
         except Exception as e:
-            print(f"⚠️ Error desconectando Arduino: {e}")
-    
+            print(f"Error desconectando Arduino: {e}")
+            
+    def _start_reader_thread(self):
+        """Inicia el hilo de lectura en segundo plano"""
+        self._stop_reader = False
+        self._pause_reader = False
+        self._reader_thread = threading.Thread(target=self._arduino_reader_worker, daemon=True)
+        self._reader_thread.start()
+        
+    def _arduino_reader_worker(self):
+        """Worker que lee constantemente del puerto serial"""
+        while not self._stop_reader and self.connected and self.serial_connection:
+            if self._pause_reader:
+                time.sleep(0.05)
+                continue
+
+            try:
+                if self.serial_connection and self.serial_connection.is_open and self.serial_connection.in_waiting > 0:
+                    line = self.serial_connection.readline().decode('utf-8', errors='ignore').strip()
+                    
+                    if not line:
+                        continue
+                        
+                    # 1. Detectar TAG RFID
+                    if line.startswith("TAG:"):
+                        tag_code = line.split(":", 1)[1].strip()
+                        print(f"🔔 RFID DETECTADO: {tag_code}")
+                        self.signals.rfid_detected.emit(tag_code)
+                        
+                    # 2. Logs de depuración de otros mensajes
+                    elif any(x in line for x in ["MOV:", "SEQ:", "STATUS:", "CMD_RECV:", "ARDUINO_"]):
+                        # Estos son mensajes de protocolo, los ignoramos aquí porque 
+                        # las funciones síncronas (move_to_angle, etc.) los leerán.
+                        # PERO: Si el motor no se está moviendo, podríamos imprimirlos.
+                        pass
+                    else:
+                        print(f"Arduino [LOG]: {line}")
+                        
+                else:
+                    time.sleep(0.05)
+                    
+            except Exception as e:
+                if not self._stop_reader:
+                    print(f"Error en hilo de lectura Arduino: {e}")
+                    time.sleep(1)
+
     def _test_connection(self) -> bool:
         """Prueba la conexión con Arduino"""
         try:
             if not self.serial_connection:
                 return False
             
-            # Enviar comando de estado
-            self._send_command("STATUS")
-            response = self._read_response()
+            # Pausar lector para prueba síncrona
+            self._pause_reader = True
             
-            if "ESTADO DEL MOTOR" in response:
-                return True
+            # Intentar handshake varias veces por si hay basura inicial
+            for i in range(3):
+                # Enviar comando de estado
+                self._send_command(f"STATUS", pause_reader_check=False) # Evitar recursión infinita de pausa
+                response = self._read_response(timeout=2.0)
+                if response:
+                     print(f"   >>> Intento {i+1}/3 Handshake: '{response.strip()}'")
+                
+                # Aceptar "ARDUINO_READY_RFID" o "OK"
+                if "ARDUINO_READY" in response or "OK" in response:
+                    self._pause_reader = False
+                    return True
+                
+                time.sleep(0.5)
+            
+            self._pause_reader = False
             return False
             
         except Exception as e:
-            print(f"⚠️ Error probando conexión: {e}")
+            print(f"Error probando conexion: {e}")
+            self._pause_reader = False
             return False
     
-    def _send_command(self, command: str) -> bool:
+    def _send_command(self, command: str, pause_reader_check: bool = True) -> bool:
         """Envía comando al Arduino"""
         try:
-            if not self.connected or not self.serial_connection:
-                print("❌ Arduino no conectado")
+            # Permitir envío si hay conexión serial física, aunque el flag lógico no esté activo (necesario para handshake)
+            if not self.serial_connection or not self.serial_connection.is_open:
+                print("Arduino no conectado (Sin puerto serial abierto)")
                 return False
             
+            # Pausar el lector de fondo si es un comando que espera respuesta síncrona
+            if pause_reader_check:
+                self._pause_reader = True
+
             # Limpiar buffer de entrada
             self.serial_connection.reset_input_buffer()
             self.serial_connection.reset_output_buffer()
             
-            # Enviar comando
-            command_bytes = f"{command}\n".encode('utf-8')
+            # Enviar comando con CRLF para mayor compatibilidad
+            command_bytes = f"{command}\n".encode('utf-8') # Solo \n es suficiente para Serial.readStringUntil o similar, pero user usa char by char
             self.serial_connection.write(command_bytes)
             self.serial_connection.flush()
             
-            print(f"📤 Comando enviado: {command}")
+            print(f"Comando enviado: {command}")
             return True
             
         except Exception as e:
-            print(f"❌ Error enviando comando: {e}")
+            print(f"Error enviando comando: {e}")
+            self._pause_reader = False # Restaurar si falla envío
             return False
     
     def _read_response(self, timeout: float = 5.0) -> str:
         """Lee respuesta del Arduino"""
         try:
-            if not self.connected or not self.serial_connection:
+            if not self.serial_connection or not self.serial_connection.is_open:
+                self._pause_reader = False
                 return ""
             
             response = ""
@@ -126,34 +241,26 @@ class ArduinoController:
                     line = self.serial_connection.readline().decode('utf-8', errors='ignore').strip()
                     if line:
                         response += line + "\n"
-                        print(f"📥 Respuesta: {line}")
+                        print(f"Respuesta: {line}")
+                        # Si recibimos confirmación de movimiento, podemos salir antes (opcional, pero seguro)
+                        if "Movimiento completado" in line:
+                            self._pause_reader = False
+                            return response
                 time.sleep(0.1)
             
+            self._pause_reader = False
             return response
             
         except Exception as e:
-            print(f"❌ Error leyendo respuesta: {e}")
+            print(f"Error leyendo respuesta: {e}")
+            self._pause_reader = False
             return ""
     
     def home_motor(self) -> bool:
-        """Mueve el motor a posición inicial (0 grados)"""
-        try:
-            print("🏠 Enviando comando HOME...")
-            if self._send_command("HOME"):
-                response = self._read_response(10.0)
-                if "HOME completado" in response:
-                    self.current_position = 0
-                    print("✅ Motor en posición inicial")
-                    log_file("✅ Motor NEMA17 en posición inicial")
-                    return True
-                else:
-                    print("❌ Error en comando HOME")
-                    return False
-            return False
-            
-        except Exception as e:
-            print(f"❌ Error en HOME: {e}")
-            return False
+        """Mueve el motor a posición inicial (0 grados) - NO USADO EN FIRMWARE v2"""
+        # El firmware del usuario devuelve solo tras finalizar la maniobra, NO tiene comando HOME explicito aparte de volver a 0
+        # Pero podemos simularlo yendo a 0 si fuera necesario, aunque el firmware lo hace auto.
+        return True # Asumimos que siempre vuelve a 0 solo.
     
     def move_to_key_position(self, key_id: int, dwell_seconds: int = None) -> bool:
         """Mueve el motor a la posición de una llave específica"""
@@ -161,38 +268,36 @@ class ArduinoController:
             # Obtener información de la llave desde la base de datos
             key_info = self._get_key_info(key_id)
             if not key_info:
-                print(f"❌ Llave {key_id} no encontrada en la base de datos")
+                print(f"Llave {key_id} no encontrada en la base de datos")
                 return False
             
             degrees = key_info.get('angulo_grados', 0)
             if degrees is None or degrees < 0 or degrees > 360:
-                print(f"❌ Ángulo inválido para llave {key_id}: {degrees}")
+                print(f"Angulo invalido para llave {key_id}: {degrees}")
                 return False
             
-            # Usar tiempo por defecto si no se especifica
-            if dwell_seconds is None:
-                dwell_seconds = DEFAULT_DWELL
+            # El firmware v2 maneja el tiempo internamente (5s), ignoramos dwell_seconds
             
-            print(f"🔑 Moviendo a llave {key_id} - Ángulo: {degrees}°")
-            print(f"📋 Código: {key_info.get('codigo_llave', 'N/A')}")
-            print(f"📝 Descripción: {key_info.get('descripcion', 'N/A')}")
+            print(f"Moviendo a llave {key_id} - Angulo: {degrees} grados")
             
-            # Enviar comando al Arduino
-            command = f"OPEN {degrees} {dwell_seconds}"
+            # Enviar comando al Arduino format v2: "OPEN <grados>"
+            command = f"OPEN {degrees}"
             if self._send_command(command):
+                # Esperar respuesta "Movimiento completado"
+                # El firmware espera 5s allá, así que el timeout debe ser mayor (ej 10s)
                 response = self._read_response(15.0)
                 if "Movimiento completado" in response:
                     self.current_position = degrees
-                    print(f"✅ Motor movido a {degrees}° - Llave {key_id} disponible")
-                    log_file(f"✅ Motor movido a {degrees}° para llave {key_id}")
+                    print(f"Motor movido a {degrees} grados - Llave {key_id} disponible")
+                    log_file(f"Motor movido a {degrees} grados para llave {key_id}")
                     return True
                 else:
-                    print("❌ Error en movimiento del motor")
+                    print("Error en movimiento del motor (Timeout o fallo)")
                     return False
             return False
             
         except Exception as e:
-            print(f"❌ Error moviendo a llave {key_id}: {e}")
+            print(f"Error moviendo a llave {key_id}: {e}")
             return False
     
     def move_to_environment(self, environment_id: int, dwell_seconds: int = None) -> bool:
@@ -201,7 +306,7 @@ class ArduinoController:
             # Obtener llaves del ambiente
             keys = self._get_keys_for_environment(environment_id)
             if not keys:
-                print(f"❌ No hay llaves disponibles para ambiente {environment_id}")
+                print(f"No hay llaves disponibles para ambiente {environment_id}")
                 return False
             
             # Usar la primera llave disponible del ambiente
@@ -209,13 +314,91 @@ class ArduinoController:
             key_id = key['id']
             degrees = key.get('angulo_grados', 0)
             
-            print(f"🏢 Moviendo a ambiente {environment_id} - Llave: {key['codigo_llave']}")
-            print(f"📐 Ángulo: {degrees}°")
+            print(f"Moviendo a ambiente {environment_id} - Llave: {key['codigo_llave']}")
+            print(f"Angulo: {degrees} grados")
             
             return self.move_to_key_position(key_id, dwell_seconds)
             
         except Exception as e:
-            print(f"❌ Error moviendo a ambiente {environment_id}: {e}")
+            print(f"Error moviendo a ambiente {environment_id}: {e}")
+            return False
+
+    def move_to_angle(self, angle: float, dwell_seconds: int = None) -> bool:
+        """
+        Mueve el motor a un ángulo específico directamente (Abre pero NO cierra solo).
+        """
+        try:
+            angle = float(angle)
+            if angle < 0 or angle > 360:
+                print(f"Angulo invalido: {angle}")
+                return False
+            
+            if not self.connected:
+                self.reconnect()
+            
+            print(f"Moviendo a angulo especifico: {angle} grados")
+            
+            # Enviar comando formato v2: "OPEN <angle>"
+            command = f"OPEN {angle}"
+            if self._send_command(command):
+                response = self._read_response(15.0)
+                if "Movimiento completado" in response:
+                    self.current_position = angle
+                    print(f"Motor movido a {angle} grados")
+                    return True
+            
+            return False
+            
+        except Exception as e:
+            print(f"Error moviendo al angulo {angle}: {e}")
+            return False
+
+    def move_to_angle_auto(self, angle: float, dwell_seconds: int = None) -> bool:
+        """
+        Mueve el motor, abre el servo, espera 5s, cierra y hace home de forma automática.
+        Ideal para procesos de devolución desatendidos.
+        """
+        try:
+            angle = float(angle)
+            if angle < 0 or angle > 360:
+                print(f"Angulo invalido: {angle}")
+                return False
+            
+            if not self.connected:
+                self.reconnect()
+            
+            print(f"Automático -> Moviendo a angulo: {angle} grados")
+            
+            # COMANDO NUEVO DE RETORNO
+            command = f"OPEN_AUTO {angle}"
+            if self._send_command(command):
+                response = self._read_response(15.0)
+                if "Movimiento completado" in response:
+                    self.current_position = angle
+                    print(f"Motor movido a {angle} grados para devolución")
+                    return True
+            
+            return False
+            
+        except Exception as e:
+            print(f"Error moviendo en modo auto {angle}: {e}")
+            return False
+
+    def close_and_home(self) -> bool:
+        """
+        Envía el comando para cerrar el servo y volver a la calibración home.
+        """
+        try:
+            if not self.connected:
+                self.reconnect()
+            print("Enviando comando de cierre y calibracion (CLOSE_AND_HOME)...")
+            # IMPORTANTE: pause_reader_check=False evita que el hilo del lector RFID se quede pausado
+            return self._send_command("CLOSE_AND_HOME", pause_reader_check=False)
+        except Exception as e:
+            print(f"Error enviando CLOSE_AND_HOME: {e}")
+            return False            
+        except Exception as e:
+            print(f"Error moviendo a angulo {angle}: {e}")
             return False
     
     def get_motor_status(self) -> Dict[str, Any]:
@@ -253,24 +436,24 @@ class ArduinoController:
                 return {'connected': False, 'error': 'No se pudo obtener estado'}
                 
         except Exception as e:
-            print(f"❌ Error obteniendo estado: {e}")
+            print(f"Error obteniendo estado: {e}")
             return {'connected': False, 'error': str(e)}
     
     def reset_motor(self) -> bool:
         """Resetea el motor a posición inicial"""
         try:
-            print("🔄 Reseteando motor...")
+            print("Reseteando motor...")
             if self._send_command("RESET"):
                 response = self._read_response(5.0)
                 if "Motor reseteado" in response:
                     self.current_position = 0
                     self.is_moving = False
-                    print("✅ Motor reseteado")
+                    print("Motor reseteado")
                     return True
             return False
             
         except Exception as e:
-            print(f"❌ Error reseteando motor: {e}")
+            print(f"Error reseteando motor: {e}")
             return False
     
     def _get_key_info(self, key_id: int) -> Optional[Dict[str, Any]]:
@@ -290,7 +473,7 @@ class ArduinoController:
                 return key
                 
         except Exception as e:
-            print(f"❌ Error obteniendo información de llave {key_id}: {e}")
+            print(f"Error obteniendo informacion de llave {key_id}: {e}")
             return None
     
     def _get_keys_for_environment(self, environment_id: int) -> list:
@@ -311,7 +494,7 @@ class ArduinoController:
                 return keys
                 
         except Exception as e:
-            print(f"❌ Error obteniendo llaves para ambiente {environment_id}: {e}")
+            print(f"Error obteniendo llaves para ambiente {environment_id}: {e}")
             return []
     
     def show_available_keys_with_angles(self) -> None:
@@ -319,12 +502,12 @@ class ArduinoController:
         try:
             keys = get_available_keys()
             if not keys:
-                print("ℹ️ No hay llaves disponibles")
+                print("No hay llaves disponibles")
                 return
             
-            print(f"\n🔑 LLAVES DISPONIBLES CON ÁNGULOS ({len(keys)}):")
+            print(f"\nLLAVES DISPONIBLES CON ANGULOS ({len(keys)}):")
             print("-" * 90)
-            print(f"{'ID':<5} {'CÓDIGO':<15} {'DESCRIPCIÓN':<30} {'AMBIENTE':<15} {'ÁNGULO':<10} {'MÓDULO':<10}")
+            print(f"{'ID':<5} {'CODIGO':<15} {'DESCRIPCION':<30} {'AMBIENTE':<15} {'ANGULO':<10} {'MODULO':<10}")
             print("-" * 90)
             
             for key in keys:
@@ -339,57 +522,57 @@ class ArduinoController:
                 print(f"{key['id']:<5} {key['codigo_llave']:<15} {key['descripcion'][:29]:<30} {ambiente:<15} {key['angulo_grados']:<10} {key.get('modulo', 'N/A'):<10}")
             
         except Exception as e:
-            print(f"❌ Error mostrando llaves: {e}")
+            print(f"Error mostrando llaves: {e}")
     
     def test_motor_sequence(self) -> bool:
         """Prueba una secuencia completa del motor"""
         try:
-            print("🧪 INICIANDO PRUEBA DEL MOTOR NEMA17")
+            print("INICIANDO PRUEBA DEL MOTOR NEMA17")
             print("=" * 50)
             
             # 1. Home
-            print("1️⃣ Enviando HOME...")
+            print("1. Enviando HOME...")
             if not self.home_motor():
                 return False
             
             time.sleep(2)
             
             # 2. Mover a 90 grados
-            print("2️⃣ Moviendo a 90 grados...")
+            print("2. Moviendo a 90 grados...")
             if self._send_command("OPEN 90 3"):
                 response = self._read_response(10.0)
                 if "Movimiento completado" not in response:
-                    print("❌ Error en movimiento a 90°")
+                    print("Error en movimiento a 90 grados")
                     return False
             
             time.sleep(2)
             
             # 3. Mover a 180 grados
-            print("3️⃣ Moviendo a 180 grados...")
+            print("3. Moviendo a 180 grados...")
             if self._send_command("OPEN 180 3"):
                 response = self._read_response(10.0)
                 if "Movimiento completado" not in response:
-                    print("❌ Error en movimiento a 180°")
+                    print("Error en movimiento a 180 degrees")
                     return False
             
             time.sleep(2)
             
             # 4. Volver a HOME
-            print("4️⃣ Volviendo a HOME...")
+            print("4. Volviendo a HOME...")
             if not self.home_motor():
                 return False
             
-            print("✅ PRUEBA COMPLETADA EXITOSAMENTE")
+            print("PRUEBA COMPLETADA EXITOSAMENTE")
             return True
             
         except Exception as e:
-            print(f"❌ Error en prueba del motor: {e}")
+            print(f"Error en prueba del motor: {e}")
             return False
 
 
 def main():
     """Función principal de demostración"""
-    print("🤖 CONTROLADOR ARDUINO NEMA17 - Sistema de Llaves CEFA")
+    print("CONTROLADOR ARDUINO NEMA17 - Sistema de Llaves CEFA")
     print("=" * 60)
     
     # Crear controlador
@@ -398,51 +581,54 @@ def main():
     try:
         # Conectar al Arduino
         if not controller.connect():
-            print("❌ No se pudo conectar al Arduino")
-            print("💡 Verifica:")
-            print("   • Puerto COM correcto en config.py")
-            print("   • Arduino conectado y encendido")
-            print("   • Código Arduino cargado")
+            print("No se pudo conectar al Arduino")
+            print("Verifica:")
+            print("   - Puerto COM correcto en config.py")
+            print("   - Arduino conectado y encendido")
+            print("   - Codigo Arduino cargado")
             return
         
         # Mostrar estado inicial
-        print("\n📊 ESTADO INICIAL DEL MOTOR")
+        print("\nESTADO INICIAL DEL MOTOR")
         status = controller.get_motor_status()
-        print(f"   • Conectado: {status.get('connected', False)}")
-        print(f"   • Posición: {status.get('position', 'N/A')} grados")
-        print(f"   • Moviéndose: {status.get('moving', False)}")
+        print(f"   - Conectado: {status.get('connected', False)}")
+        print(f"   - Posicion: {status.get('position', 'N/A')} grados")
+        print(f"   - Moviendose: {status.get('moving', False)}")
         
         # Mostrar llaves disponibles
-        print("\n🔑 LLAVES DISPONIBLES EN LA BASE DE DATOS")
+        print("\nLLAVES DISPONIBLES EN LA BASE DE DATOS")
         controller.show_available_keys_with_angles()
         
         # Prueba del motor
-        print("\n🧪 PRUEBA DEL MOTOR")
+        print("\nPRUEBA DEL MOTOR")
         if controller.test_motor_sequence():
-            print("✅ Motor funcionando correctamente")
+            print("Motor funcionando correctamente")
         else:
-            print("❌ Error en prueba del motor")
+            print("Error en prueba del motor")
         
         # Mostrar estado final
-        print("\n📊 ESTADO FINAL DEL MOTOR")
+        print("\nESTADO FINAL DEL MOTOR")
         final_status = controller.get_motor_status()
-        print(f"   • Posición final: {final_status.get('position', 'N/A')} grados")
+        print(f"   - Posicion final: {final_status.get('position', 'N/A')} grados")
         
-        print("\n✅ DEMOSTRACIÓN COMPLETADA")
-        print("\n💡 Para usar en producción:")
+        print("\nDEMOSTRACION COMPLETADA")
+        print("\nPara usar en produccion:")
         print("   1. Integra con el sistema principal")
-        print("   2. Usa move_to_key_position() para llaves específicas")
+        print("   2. Usa move_to_key_position() para llaves especificas")
         print("   3. Usa move_to_environment() para ambientes")
         
     except KeyboardInterrupt:
-        print("\n\n⏹️ Operación interrumpida por el usuario")
+        print("\n\nOperacion interrumpida por el usuario")
     except Exception as e:
-        print(f"\n\n❌ Error durante la demostración: {e}")
+        print(f"\n\nError durante la demostracion: {e}")
         import traceback
         traceback.print_exc()
     finally:
         controller.disconnect()
 
+
+if __name__ == "__main__":
+    main()
 
 if __name__ == "__main__":
     main()

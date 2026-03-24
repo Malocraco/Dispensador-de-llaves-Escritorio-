@@ -22,11 +22,17 @@ class Settings(BaseSettings):
     db_password: str = ""
     db_name: str = "sicefa"
 
+    # API Configuration
+    API_BASE_URL: str = "http://sicefa.test/api"
+    USE_API: bool = True
+    USE_FINGERPRINT_SIMULATOR: bool = False  # True = usa simulador sin hardware real
+
+
     # Puertos y hardware
     fingerprint_port_default: str = "COM3"
     fingerprint_baud_default: int = 57600
-    arduino_port_default: str = "COM4"
-    arduino_baud_default: int = 115200
+    arduino_port_default: str = "COM6"
+    arduino_baud_default: int = 9600
 
     # Calibración y movimiento
     steps_per_rev: int = 200

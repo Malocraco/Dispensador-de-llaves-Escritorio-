@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QSizePolicy,
     QGridLayout,
+    QLineEdit,
 )
 from src.core.key_manager import KeyManager
 from src.core.desktop_alerts import desktop_alert_system
@@ -64,194 +65,430 @@ class SecurityInterface:
             traceback.print_exc()
 
     def _open_environment_selector(self):
-        """Ícono de saludo y mensaje de bienvenida"""
-        print("\n" + "="*60)
-        print("🚨 _open_environment_selector EJECUTADO")
-        print("="*60 + "\n")
+        """Abre el selector de ambientes con el diseño del administrador"""
+        from src.utils.db_utils import get_available_environments_with_class
         
-        # Colores del diseño
-        PRIMARY_COLOR = "#136dec"
-        BG_LIGHT_HTML = "#f6f7f8"
-        TEXT_GRAY_DARK = "#111418"
-        TEXT_GRAY_LIGHT = "#617289"
-        BORDER_COLOR = "#f0f2f4"
-        
-        # Crear diálogo personalizado grande
-        dlg = CleanCloseDialog(self.parent)
-        dlg.setWindowTitle("Seguridad - Ambientes")
-        dlg.setModal(False)
-        dlg.showFullScreen()
-        dlg.setStyleSheet(f"background-color: {BG_LIGHT_HTML};")
-        
-        # Layout principal
-        main_layout = QVBoxLayout(dlg)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        
-        # Header con botón de cierre
-        header = QWidget(dlg)
-        header.setFixedHeight(60)
-        header.setStyleSheet(f"background-color: {BG_LIGHT_HTML}; border-bottom: 1px solid {BORDER_COLOR};")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(16, 12, 16, 12)
-        header_layout.setSpacing(16)
-        
-        header_title = QLabel("🛡️ SEGURIDAD - CONTROL DE ACCESO", header)
-        header_title.setStyleSheet(
-            f"color: {TEXT_GRAY_DARK}; "
-            f"font-size: 18px; "
-            f"font-weight: 700; "
-            f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif;"
-        )
-        header_layout.addWidget(header_title)
-        header_layout.addStretch()
-        
-        # Botón cerrar
-        close_btn = QPushButton("✕", header)
-        close_btn.setFixedSize(40, 40)
-        close_btn.setCursor(Qt.PointingHandCursor)
-        close_btn.setStyleSheet(
-            f"QPushButton {{"
-            f"background-color: #f0f2f4; "
-            f"color: {TEXT_GRAY_DARK}; "
-            f"border: none; "
-            f"border-radius: 8px; "
-            f"font-size: 20px; "
-            f"font-weight: 600;"
-            f"}}"
-            f"QPushButton:hover {{"
-            f"background-color: #E5E7EB; "
-            f"}}"
-        )
-        close_btn.clicked.connect(dlg.close)
-        header_layout.addWidget(close_btn)
-        
-        main_layout.addWidget(header)
-        
-        # Área de contenido centrada
-        content_widget = QWidget(dlg)
-        content_widget.setStyleSheet(f"background-color: {BG_LIGHT_HTML};")
-        content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(40, 40, 40, 40)
-        content_layout.setAlignment(Qt.AlignCenter)
-        
-        # Título principal
-        title_label = QLabel("🛡️ ¡Bienvenido Seguridad!", content_widget)
-        title_label.setAlignment(Qt.AlignHCenter)
-        title_label.setStyleSheet(
-            f"color: {TEXT_GRAY_DARK}; "
-            f"font-size: 32px; "
-            f"font-weight: 700; "
-            f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif; "
-            f"margin-bottom: 20px;"
-        )
-        content_layout.addWidget(title_label)
-        
-        # Instrucción
-        subtitle_label = QLabel("Seleccione un ambiente para controlar acceso", content_widget)
-        subtitle_label.setAlignment(Qt.AlignHCenter)
-        subtitle_label.setWordWrap(True)
-        subtitle_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        subtitle_label.setStyleSheet(
-            f"color: {TEXT_GRAY_LIGHT}; "
-            f"font-size: 18px; "
-            f"font-weight: 400; "
-            f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif; "
-            f"margin-bottom: 30px;"
-        )
-        content_layout.addWidget(subtitle_label)
-        
-        # Contenedor de cuadrícula de ambientes
-        environments_container = QWidget(content_widget)
-        environments_container.setStyleSheet(f"background-color: transparent;")
-        grid_layout = QGridLayout(environments_container)  # Cuadrícula
-        grid_layout.setSpacing(20)  # Espaciado entre botones
-        grid_layout.setContentsMargins(20, 20, 20, 20)
-        
-        # Obtener ambientes de la base de datos
         try:
-            from src.utils.utils import get_available_environments
+            PRIMARY   = "#136dec"
+            BG        = "#f6f7f8"
+            TEXT_DARK = "#111418"
+            TEXT_GRAY = "#617289"
+            BORDER    = "#f0f2f4"
+            WHITE     = "#ffffff"
+
+            aulas_data, labs_data = get_available_environments_with_class()
+            all_data = aulas_data + labs_data
+
+            # ── Ventana ──────────────────────────────────────────────────────
+            dlg = CleanCloseDialog(self.parent)
+            dlg.setWindowTitle("Seguridad - Selección de Ambientes")
+            dlg.setModal(False)
+            dlg.showFullScreen()
+            dlg.setStyleSheet(f"background-color: {BG};")
+
+            root_layout = QVBoxLayout(dlg)
+            root_layout.setContentsMargins(0, 0, 0, 0)
+            root_layout.setSpacing(0)
+
+            # ── Header ───────────────────────────────────────────────────────
+            header = QWidget()
+            header.setFixedHeight(60)
+            header.setStyleSheet(f"background-color: {WHITE}; border-bottom: 1px solid {BORDER};")
+            h_lay = QHBoxLayout(header)
+            h_lay.setContentsMargins(24, 0, 24, 0)
+            h_lay.setSpacing(16)
+
+            lbl_title = QLabel("🛡️  Seguridad - Selección de Ambientes")
+            lbl_title.setStyleSheet(
+                f"color: {TEXT_DARK}; font-size: 20px; font-weight: 700; "
+                f"font-family: 'Segoe UI', Arial, sans-serif;"
+            )
+            h_lay.addWidget(lbl_title)
+            h_lay.addStretch()
+
+            # Botón Cambiar PIN
+            pin_btn = QPushButton("Cambiar PIN")
+            pin_btn.setFixedHeight(40)
+            pin_btn.setCursor(Qt.PointingHandCursor)
+            pin_btn.setStyleSheet(
+                f"QPushButton {{"
+                f"background-color: #ef4444; color: white; border: none; "
+                f"border-radius: 8px; padding: 0 16px; font-size: 14px; font-weight: 600;"
+                f"}} QPushButton:hover {{ background-color: #dc2626; }}"
+            )
+            pin_btn.clicked.connect(lambda: self._show_change_pin_modal(dlg))
+            h_lay.addWidget(pin_btn)
             
-            # Obtener ambientes directamente
-            ambientes_list = get_available_environments()
-            
-            if not ambientes_list:
-                # Estado vacío
-                empty_text = QLabel("No hay ambientes disponibles en este momento.", environments_container)
-                empty_text.setAlignment(Qt.AlignHCenter)
-                empty_text.setWordWrap(True)
-                empty_text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-                empty_text.setStyleSheet(
-                    f"color: {TEXT_GRAY_LIGHT}; "
-                    f"font-size: 16px; "
-                    f"font-weight: 400; "
-                    f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif;"
-                )
-                grid_layout.addWidget(empty_text, 0, 0)
-            else:
-                # Cuadrícula de botones (2 columnas)
-                row = 0
-                col = 0
-                for ambiente in ambientes_list:
-                    # ambiente es una tupla: (id, name, description, length, latitude, farm_id, status)
-                    env_id = ambiente[0]
-                    nombre = ambiente[1]
-                    
-                    # Botón grande para el ambiente
-                    env_btn = QPushButton(nombre, environments_container)
-                    env_btn.setMinimumHeight(120)  # Botón más grande
-                    env_btn.setMinimumWidth(120)   # Cuadrado
-                    env_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-                    env_btn.setCursor(Qt.PointingHandCursor)
-                    env_btn.setStyleSheet(
-                        f"QPushButton {{"
-                        f"background-color: {PRIMARY_COLOR}; "
-                        f"color: white; "
-                        f"border: none; "
-                        f"border-radius: 12px; "
-                        f"padding: 15px; "
-                        f"font-size: 14px; "
-                        f"font-weight: 700; "
-                        f"font-family: 'Public Sans', 'Segoe UI', Arial, sans-serif; "
-                        f"}}"
-                        f"QPushButton:hover {{"
-                        f"background-color: #0E5AA7; "
-                        f"}}"
-                        f"QPushButton:pressed {{"
-                        f"background-color: #0A4A8A; "
-                        f"}}"
+            h_lay.addSpacing(10)
+
+            back_btn = QPushButton("← Volver")
+            back_btn.setFixedHeight(40)
+            back_btn.setCursor(Qt.PointingHandCursor)
+            back_btn.setStyleSheet(
+                f"background-color: #F3F4F6; color: {TEXT_DARK}; border: none; "
+                f"border-radius: 8px; padding: 0 16px; font-size: 14px; font-weight: 600;"
+            )
+            back_btn.clicked.connect(dlg.close)
+            h_lay.addWidget(back_btn)
+            root_layout.addWidget(header)
+
+            # ── Body ─────────────────────────────────────────────────────────
+            body = QWidget()
+            body.setStyleSheet(f"background-color: {BG};")
+            body_lay = QVBoxLayout(body)
+            body_lay.setContentsMargins(40, 32, 40, 32)
+            body_lay.setSpacing(20)
+
+            # ── Tabs de filtro ────────────────────────────────────────────────
+            active_tab = ["todos"]
+
+            TABS = [
+                ("todos",       "Todos"),
+                ("aula",        "Aulas Convencionales"),
+                ("laboratorio", "Laboratorios"),
+            ]
+
+            tab_bar = QWidget()
+            tab_bar_lay = QHBoxLayout(tab_bar)
+            tab_bar_lay.setContentsMargins(0, 0, 0, 0)
+            tab_bar_lay.setSpacing(8)
+            tab_bar_lay.setAlignment(Qt.AlignLeft)
+
+            def _tab_style(is_active):
+                if is_active:
+                    return (
+                        f"background-color: {PRIMARY}; color: {WHITE}; "
+                        f"border: none; border-radius: 8px; "
+                        f"padding: 8px 20px; font-size: 14px; font-weight: 700; "
+                        f"font-family: 'Segoe UI', Arial, sans-serif;"
                     )
-                    env_btn.clicked.connect(lambda checked, eid=env_id, n=nombre: self._select_environment_security(n, eid))
-                    
-                    # Agregar a la cuadrícula
-                    grid_layout.addWidget(env_btn, row, col)
-                    
-                    # Mover a la siguiente posición
-                    col += 1
-                    if col >= 2:  # 2 columnas
-                        col = 0
-                        row += 1
+                return (
+                    f"background-color: {WHITE}; color: {TEXT_DARK}; "
+                    f"border: 1.5px solid {BORDER}; border-radius: 8px; "
+                    f"padding: 8px 20px; font-size: 14px; font-weight: 600; "
+                    f"font-family: 'Segoe UI', Arial, sans-serif;"
+                )
+
+            tab_buttons = {}
+            for tab_key, tab_label in TABS:
+                btn = QPushButton(tab_label)
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.setFixedHeight(40)
+                btn.setStyleSheet(_tab_style(tab_key == active_tab[0]))
+                tab_buttons[tab_key] = btn
+                tab_bar_lay.addWidget(btn)
+
+            tab_bar_lay.addStretch()
+            body_lay.addWidget(tab_bar)
+
+            # ── Barra de búsqueda ─────────────────────────────────────────────
+            search_box = QLineEdit()
+            search_box.setPlaceholderText("🔍  Buscar ambiente por nombre...")
+            search_box.setFixedHeight(44)
+            search_box.setStyleSheet(f"""
+                QLineEdit {{
+                    background-color: {WHITE};
+                    border: 1.5px solid {BORDER};
+                    border-radius: 10px;
+                    padding: 0px 16px;
+                    font-size: 15px;
+                    color: {TEXT_DARK};
+                    font-family: 'Segoe UI', Arial, sans-serif;
+                }}
+                QLineEdit:focus {{
+                    border: 1.5px solid {PRIMARY};
+                }}
+            """)
+            body_lay.addWidget(search_box)
+
+            # ── Área de tarjetas ─────────────────────────────────────────────
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setStyleSheet("background-color: transparent; border: none;")
+            scroll.setFrameShape(QFrame.NoFrame)
+
+            grid_holder = QWidget()
+            grid_holder.setStyleSheet("background-color: transparent;")
+            grid_lay = QGridLayout(grid_holder)
+            grid_lay.setSpacing(16)
+            grid_lay.setContentsMargins(4, 4, 4, 4)
+            grid_lay.setAlignment(Qt.AlignTop)
+            for c in range(4):
+                grid_lay.setColumnStretch(c, 1)
+
+            scroll.setWidget(grid_holder)
+            body_lay.addWidget(scroll, 1)
+
+            # ── Lógica de renderizado ────────────────────────────────────────
+            CLASS_ICON = {"Aula Convencional": "🏫", "Laboratorio": "🔬"}
+            CLASS_COLOR = {"Aula Convencional": "#2563EB", "Laboratorio": "#7C3AED"}
+
+            def _clear_grid():
+                while grid_lay.count():
+                    item = grid_lay.takeAt(0)
+                    if item.widget():
+                        item.widget().deleteLater()
+
+            def _render(data):
+                _clear_grid()
+                if not data:
+                    empty = QLabel("No se encontraron ambientes")
+                    empty.setAlignment(Qt.AlignCenter)
+                    empty.setStyleSheet(f"color: {TEXT_GRAY}; font-size: 16px; padding: 40px;")
+                    grid_lay.addWidget(empty, 0, 0, 1, 4)
+                    return
+
+                COLS = 4
+                for idx, amb in enumerate(data):
+                    row, col = divmod(idx, COLS)
+                    clase = amb.get('clase') or 'Aula Convencional'
+                    icon  = CLASS_ICON.get(clase, "📍")
+                    color = CLASS_COLOR.get(clase, PRIMARY)
+
+                    card = QFrame()
+                    card.setCursor(Qt.PointingHandCursor)
+                    card.setMinimumHeight(150)
+                    card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+                    card.setStyleSheet(f"""
+                        QFrame {{
+                            background-color: {WHITE};
+                            border: 1.5px solid {BORDER};
+                            border-radius: 12px;
+                        }}
+                        QFrame:hover {{
+                            border: 1.5px solid {color};
+                            background-color: #F0F7FF;
+                        }}
+                    """)
+
+                    c_lay = QVBoxLayout(card)
+                    c_lay.setContentsMargins(20, 18, 20, 18)
+                    c_lay.setSpacing(6)
+                    c_lay.setAlignment(Qt.AlignCenter)
+
+                    badge = QLabel(f" {icon} {clase} ")
+                    badge.setAlignment(Qt.AlignCenter)
+                    badge.setStyleSheet(
+                        f"background-color: {'#EFF6FF' if clase == 'Aula Convencional' else '#F5F3FF'}; "
+                        f"color: {color}; border-radius: 6px; "
+                        f"font-size: 11px; font-weight: 700; padding: 3px 8px; border: none;"
+                    )
+                    c_lay.addWidget(badge)
+
+                    name_lbl = QLabel(amb['name'])
+                    name_lbl.setAlignment(Qt.AlignCenter)
+                    name_lbl.setWordWrap(True)
+                    name_lbl.setStyleSheet(
+                        f"color: {TEXT_DARK}; font-size: 17px; font-weight: 700; "
+                        f"background: transparent; border: none;"
+                    )
+                    c_lay.addWidget(name_lbl)
+
+                    if amb.get('description') and str(amb['description']).strip():
+                        desc = str(amb['description'])[:60]
+                        d_lbl = QLabel(desc + ('…' if len(str(amb['description'])) > 60 else ''))
+                        d_lbl.setAlignment(Qt.AlignCenter)
+                        d_lbl.setWordWrap(True)
+                        d_lbl.setStyleSheet(
+                            f"color: {TEXT_GRAY}; font-size: 12px; background: transparent; border: none;"
+                        )
+                        c_lay.addWidget(d_lbl)
+
+                    # Action on click: use direct assignment alerts
+                    card.mousePressEvent = (
+                        lambda ev, eid=amb['id'], n=amb['name']:
+                        self._select_environment(n, eid) if ev.button() == Qt.LeftButton else None
+                    )
+                    grid_lay.addWidget(card, row, col)
+
+            _render(all_data)
+
+            # ── Filtrado combinado (tab + búsqueda) ──────────────────────────
+            def _apply_filters():
+                query = search_box.text().strip().lower()
+                tab   = active_tab[0]
+                if tab == "aula":
+                    base = aulas_data
+                elif tab == "laboratorio":
+                    base = labs_data
+                else:
+                    base = all_data
+                if query:
+                    base = [a for a in base if query in a['name'].lower()]
+                _render(base)
+
+            def _on_tab_click(key):
+                active_tab[0] = key
+                for k, b in tab_buttons.items():
+                    b.setStyleSheet(_tab_style(k == key))
+                _apply_filters()
+
+            for tab_key, _ in TABS:
+                tab_buttons[tab_key].clicked.connect(
+                    lambda checked=False, k=tab_key: _on_tab_click(k)
+                )
+
+            search_box.textChanged.connect(lambda _: _apply_filters())
+
+            root_layout.addWidget(body, 1)
+            dlg.show()
+            self._env_window = dlg
+
         except Exception as e:
-            print(f"Error obteniendo ambientes: {e}")
+            print(f"❌ Error mostrando interfaz de seguridad: {e}")
             import traceback
             traceback.print_exc()
-        
-        content_layout.addWidget(environments_container)
-        content_layout.addStretch()
-        
-        main_layout.addWidget(content_widget, 1)
-        
-        print("✅ Mostrando cuadrícula de ambientes")
-        dlg.show()
+            from src.interfaces.dialog_utils import show_toast
+            show_toast(self.parent, "Error", f"Error iniciando vista de seguridad:\\n{e}", "error")
     
-    def _select_environment_security(self, env_name, ambiente_id=None):
-        """Maneja la selección de un ambiente desde seguridad"""
-        if ambiente_id:
-            QMessageBox.information(self.parent, "🛡️ AMBIENTE SELECCIONADO",
-                                    f"Ha seleccionado: {env_name}\nID del ambiente: {ambiente_id}\n\nLa seguridad está activa para este ambiente.")
+
+    def _show_change_pin_modal(self, parent_window):
+        """Muestra el modal para cambiar el PIN de emergencia en seguridad"""
+        from src.interfaces.dialog_utils import show_pin_input_dialog, show_toast
+        from src.utils.db_utils import update_emergency_pin
+        
+        def handle_save(dlg, new_pin):
+            if not new_pin or len(new_pin) != 4 or not new_pin.isdigit():
+                show_toast(self.parent, "Error", "Por favor ingrese un PIN numérico válido de 4 dígitos.", "error")
+                return
+            
+            if not self._km.current_user:
+                show_toast(self.parent, "Error", "No hay un usuario autenticado.", "error")
+                return
+                
+            success = update_emergency_pin(self._km.current_user['id'], new_pin)
+            if success:
+                show_toast(self.parent, "Éxito", "PIN actualizado correctamente.", "success")
+                dlg.accept()
+            else:
+                show_toast(self.parent, "Error", "No se pudo actualizar el PIN.", "error")
+        
+        show_pin_input_dialog(
+            parent=parent_window, 
+            title="Cambiar PIN de Seguridad", 
+            message="Ingrese su nuevo PIN numérico de 4 dígitos.", 
+            on_verify_callback=handle_save
+        )
+
+    def _select_environment(self, env_name, ambiente_id=None):
+        """Maneja la selección de un ambiente por Seguridad"""
+        from src.interfaces.dialog_utils import show_toast, show_confirm
+        
+        if not ambiente_id:
+            show_toast(self.parent, "Atención", "Este ambiente no tiene un ID válido.", "warning")
+            return
+            
+        from src.utils.db_utils import get_key_data_for_environment, assign_key_to_person, get_active_key_assignment_by_key_id
+        
+        key_data = get_key_data_for_environment(ambiente_id)
+        angle = key_data.get('angle_deg', 0.0) if key_data else 0.0
+            
+        if not key_data:
+            show_toast(self.parent, "Atención", f"El ambiente {env_name} no tiene ninguna llave asignada en el sistema.", "warning")
+            return
+            
+        key_id = key_data['id']
+        key_code = key_data.get('codigo_llave', 'Sin código')
+        slot_id = key_data.get('slot_id')
+        
+        if not slot_id:
+            show_toast(self.parent, "Aviso", "Esta llave existe pero no está en el dispensador (sin slot).", "info")
+            return
+            
+        if not self._km.current_user:
+            try:
+                if hasattr(self.parent, 'best') and self.parent.best:
+                    pid, name, score = self.parent.best
+                    from src.utils.db_utils import get_personal_by_id
+                    user = get_personal_by_id(int(pid))
+                    if user:
+                        self._km.current_user = user
+            except Exception:
+                pass
+
+        if not self._km.current_user:
+            show_toast(self.parent, "Error", "No hay usuario de seguridad autenticado.", "error")
+            return
+            
+        # Comprobar si está prestada actualmente
+        is_borrowed = key_data.get('status') in ('dispensed', 'IN_USE')
+        
+        if is_borrowed:
+            assignment = get_active_key_assignment_by_key_id(key_id)
+            # Está prestada, ofrecer devolverla
+            def do_return():
+                if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                    show_toast(self.parent, "En proceso", f"Moviendo motor a {angle}° para devolución...", "info")
+                    self.parent.arduino_controller.move_to_angle(angle)
+                
+                def proceed_after_sec_return():
+                    if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                        self.parent.arduino_controller.close_and_home()
+                    
+                    ok = self._km.return_key_from_user(assignment['id'], "Devolución por seguridad")
+                    if ok:
+                        try:
+                            from src.core.desktop_alerts import desktop_alert_system
+                            desktop_alert_system.show_key_returned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
+                        except Exception:
+                            show_toast(self.parent, "Devuelta", f"La llave de {env_name} ha ingresado al dispensador.", "success")
+                    else:
+                        show_toast(self.parent, "Error", "No se pudo registrar la devolución.", "error")
+
+                def cancel_sec_return():
+                    if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                        self.parent.arduino_controller.close_and_home()
+
+                show_confirm(
+                    parent=self.parent,
+                    title="Devolución de Llave (Seguridad)",
+                    message=f"La compuerta está abierta.\\n¿Confirma que ya ingresó la llave asignada?",
+                    on_confirm_callback=proceed_after_sec_return,
+                    confirm_text="Sí, ya la devolví",
+                    on_cancel_callback=cancel_sec_return
+                )
+                    
+            show_confirm(self.parent, "Llave en uso", f"La llave de {env_name} fue extraída. ¿Desea registrar su devolución?", do_return, "Sí, Devolver")
         else:
-            QMessageBox.information(self.parent, "🛡️ AMBIENTE SELECCIONADO",
-                                    f"Ha seleccionado: {env_name}\n\nLa seguridad está activa para este ambiente.")
+            # Está libre, extraer
+            def do_dispense():
+                if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                    show_toast(self.parent, "En proceso", f"Moviendo motor a {angle}° para extracción...", "info")
+                    self.parent.arduino_controller.move_to_angle(angle)
+
+                def proceed_after_sec_pickup():
+                    if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                        self.parent.arduino_controller.close_and_home()
+
+                    if assign_key_to_person(self._km.current_user['id'], key_id, "Entrega a seguridad"):
+                        try:
+                            from src.core.desktop_alerts import desktop_alert_system
+                            desktop_alert_system.show_key_assigned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
+                        except Exception:
+                            show_toast(self.parent, "Extraída", f"La llave de {env_name} ha sido liberada exitosamente.", "success")
+                    else:
+                        show_toast(self.parent, "Error", "No se pudo registrar la extracción.", "error")
+
+                    if hasattr(self, '_env_window') and self._env_window:
+                        self._env_window.close()
+
+                def cancel_sec_pickup():
+                    if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                        self.parent.arduino_controller.close_and_home()
+
+                    if hasattr(self, '_env_window') and self._env_window:
+                        self._env_window.close()
+
+                show_confirm(
+                    parent=self.parent,
+                    title="Retiro de Llave (Seguridad)",
+                    message=f"La compuerta está abierta.\n¿Confirma que ya retiró la llave?",
+                    on_confirm_callback=proceed_after_sec_pickup,
+                    confirm_text="Sí, ya la retiré",
+                    on_cancel_callback=cancel_sec_pickup
+                )
+
+            show_confirm(self.parent, "Control de Acceso (Seguridad)", f"Ha seleccionado: {env_name}.\\n¿Desea extraer su llave vinculada?", do_dispense, "Sí, Extraer")
 
     def _create_security_header(self, parent, layout):
         header = styles.create_main_frame(parent)
@@ -263,17 +500,17 @@ class SecurityInterface:
         layout.addWidget(header)
 
     def _open_keys_for_environment(self, environment_id: int, environment_name: str, preset_keys: list | None = None):
-        dlg = styles.create_modal_window(self.parent, f"🔑 Llaves - {environment_name}", "900x620")
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(10)
-        lay.addWidget(styles.create_subtitle_label(dlg, f"Llaves disponibles en {environment_name}"))
+        """Muestra la vista de llaves de un ambiente con diseño moderno."""
+        PRIMARY   = "#2563EB"
+        BG        = "#F9FAFB"
+        TEXT_DARK = "#1F2937"
+        TEXT_GRAY = "#6B7280"
+        BORDER    = "#E5E7EB"
+        WHITE     = "#ffffff"
+        SUCCESS   = "#16a34a"
+        DANGER    = "#ef4444"
 
-        container = styles.create_main_frame(dlg)
-        v = QVBoxLayout(container)
-        v.setContentsMargins(10, 8, 10, 8)
-        v.setSpacing(8)
-        # Usar la lista precargada de llaves si viene del selector para evitar inconsistencias
+        # Cargar datos de llaves
         if preset_keys is not None:
             available = preset_keys
         else:
@@ -281,39 +518,184 @@ class SecurityInterface:
                 from src.utils.db_utils import db_connect
                 with db_connect() as cnx:
                     cur = cnx.cursor(dictionary=True)
-                    cur.execute("SELECT id, codigo_llave, descripcion, ambiente_id, estado, angulo_grados FROM llaves WHERE activo = 1 AND ambiente_id = %s ORDER BY codigo_llave", (environment_id,))
+                    cur.execute(
+                        "SELECT id, codigo_llave, descripcion, ambiente_id, estado, angulo_grados "
+                        "FROM llaves WHERE activo = 1 AND ambiente_id = %s ORDER BY codigo_llave",
+                        (environment_id,)
+                    )
                     available = cur.fetchall()
             except Exception:
-                # Fallback: usar solo disponibles
-                available = [k for k in get_available_keys() if k.get('ambiente_id') == environment_id]
+                try:
+                    available = [k for k in get_available_keys() if k.get('ambiente_id') == environment_id]
+                except Exception:
+                    available = []
+
+        # ── Ventana ──────────────────────────────────────────────────────
+        win = CleanCloseDialog(self.parent)
+        win.setWindowTitle(f"Llaves – {environment_name}")
+        win.setModal(True)
+        win.resize(860, 600)
+        win.setStyleSheet(f"background-color: {WHITE}; border-radius: 16px;")
+
+        root = QVBoxLayout(win)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ── Header del modal ─────────────────────────────────────────────
+        header = QWidget()
+        header.setFixedHeight(64)
+        header.setStyleSheet(
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0,"
+            f"stop:0 #1e40af, stop:1 #2563EB);"
+        )
+        h_lay = QHBoxLayout(header)
+        h_lay.setContentsMargins(28, 0, 20, 0)
+        h_lay.setSpacing(12)
+
+        icon_lbl = QLabel("🔑")
+        icon_lbl.setStyleSheet("font-size: 24px; background: transparent; border: none;")
+        h_lay.addWidget(icon_lbl)
+
+        title_lbl = QLabel(f"Llaves del Ambiente: {environment_name}")
+        title_lbl.setStyleSheet(
+            f"color: white; font-size: 18px; font-weight: 700; "
+            f"font-family: 'Segoe UI', Arial, sans-serif; background: transparent; border: none;"
+        )
+        h_lay.addWidget(title_lbl)
+        h_lay.addStretch()
+
+        close_btn = QPushButton("✕")
+        close_btn.setFixedSize(36, 36)
+        close_btn.setCursor(Qt.PointingHandCursor)
+        close_btn.setStyleSheet(
+            "QPushButton { background: rgba(255,255,255,0.15); color: white; border: none; "
+            "border-radius: 8px; font-size: 16px; font-weight: 700; }"
+            "QPushButton:hover { background: rgba(255,255,255,0.3); }"
+        )
+        close_btn.clicked.connect(win.close)
+        h_lay.addWidget(close_btn)
+        root.addWidget(header)
+
+        # ── Body ─────────────────────────────────────────────────────────
+        body = QWidget()
+        body.setStyleSheet(f"background-color: {BG}; border: none;")
+        body_lay = QVBoxLayout(body)
+        body_lay.setContentsMargins(28, 28, 28, 28)
+        body_lay.setSpacing(12)
+
         if not available:
-            v.addWidget(styles.create_info_label(container, "No hay llaves registradas para este ambiente."))
+            empty_icon = QLabel("🔒")
+            empty_icon.setAlignment(Qt.AlignCenter)
+            empty_icon.setStyleSheet("font-size: 48px; background: transparent; border: none;")
+            body_lay.addWidget(empty_icon)
+            empty_lbl = QLabel("No hay llaves registradas para este ambiente.")
+            empty_lbl.setAlignment(Qt.AlignCenter)
+            empty_lbl.setStyleSheet(
+                f"color: {TEXT_GRAY}; font-size: 16px; font-weight: 500; "
+                f"background: transparent; border: none; padding: 12px;"
+            )
+            body_lay.addWidget(empty_lbl)
         else:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setStyleSheet("background-color: transparent; border: none;")
+            scroll.setFrameShape(QFrame.NoFrame)
+
+            keys_widget = QWidget()
+            keys_widget.setStyleSheet("background-color: transparent;")
+            keys_lay = QVBoxLayout(keys_widget)
+            keys_lay.setSpacing(10)
+            keys_lay.setContentsMargins(0, 0, 0, 0)
+
             for key in available:
-                row = styles.create_main_frame(container)
-                r = QHBoxLayout(row)
-                estado = str(key.get('estado','')).upper()
-                # Línea de detalle más clara y estética
-                label = styles.create_info_label(
-                    row,
-                    f"Código: {key['codigo_llave']}  •  {key.get('descripcion','')}  •  Estado: {estado}  •  Ángulo {key.get('angulo_grados','-')}"
+                estado = str(key.get('estado', '')).upper()
+                is_available = estado == 'DISPONIBLE'
+
+                card = QFrame()
+                card.setStyleSheet(f"""
+                    QFrame {{
+                        background-color: {WHITE};
+                        border: 1.5px solid {BORDER};
+                        border-radius: 12px;
+                    }}
+                """)
+                card_lay = QHBoxLayout(card)
+                card_lay.setContentsMargins(20, 14, 20, 14)
+                card_lay.setSpacing(16)
+
+                # Ícono de estado
+                status_icon = QLabel("✅" if is_available else "🔴")
+                status_icon.setStyleSheet("font-size: 20px; background: transparent; border: none;")
+                card_lay.addWidget(status_icon)
+
+                # Info de la llave
+                info_col = QVBoxLayout()
+                info_col.setSpacing(2)
+
+                codigo_lbl = QLabel(f"🆔 {key.get('codigo_llave', 'Sin código')}")
+                codigo_lbl.setStyleSheet(
+                    f"color: {TEXT_DARK}; font-size: 15px; font-weight: 700; "
+                    f"background: transparent; border: none;"
                 )
-                r.addWidget(label)
-                # Acción según estado
-                if estado == 'DISPONIBLE':
-                    btn = styles.create_accent_button(row, "Tomar", lambda kid=key['id'], kcode=key['codigo_llave']: self._take_security_key(kid, kcode))
-                    r.addStretch(1)
-                    r.addWidget(btn)
-                elif estado == 'ASIGNADA':
-                    btn = styles.create_warning_button(row, "Reclamar (Seguridad)", lambda kid=key['id'], kcode=key['codigo_llave']: self._take_security_key(kid, kcode))
-                    r.addStretch(1)
-                    r.addWidget(btn)
+                info_col.addWidget(codigo_lbl)
+
+                desc = key.get('descripcion', '') or ''
+                angulo = key.get('angulo_grados', '-')
+                detail_lbl = QLabel(f"{desc}   •   Ángulo: {angulo}°")
+                detail_lbl.setStyleSheet(
+                    f"color: {TEXT_GRAY}; font-size: 12px; background: transparent; border: none;"
+                )
+                info_col.addWidget(detail_lbl)
+                card_lay.addLayout(info_col)
+                card_lay.addStretch()
+
+                # Badge de estado + botón acción
+                if is_available:
+                    badge = QLabel("DISPONIBLE")
+                    badge.setStyleSheet(
+                        f"background: #dcfce7; color: {SUCCESS}; border: none; border-radius: 6px; "
+                        f"font-size: 11px; font-weight: 700; padding: 4px 10px;"
+                    )
+                    card_lay.addWidget(badge)
+
+                    take_btn = QPushButton("Tomar llave")
+                    take_btn.setFixedHeight(36)
+                    take_btn.setCursor(Qt.PointingHandCursor)
+                    take_btn.setStyleSheet(
+                        f"QPushButton {{ background-color: {PRIMARY}; color: white; border: none; "
+                        f"border-radius: 8px; padding: 0 16px; font-size: 13px; font-weight: 700; }}"
+                        f"QPushButton:hover {{ background-color: #1d4ed8; }}"
+                    )
+                    take_btn.clicked.connect(
+                        lambda checked=False, kid=key['id'], kcode=key.get('codigo_llave', ''): 
+                        self._take_security_key(kid, kcode)
+                    )
+                    card_lay.addWidget(take_btn)
                 else:
-                    r.addStretch(1)
-                r.addStretch(1)
-                v.addWidget(row)
-        lay.addWidget(container)
-        dlg.show()
+                    badge = QLabel("NO DISPONIBLE")
+                    badge.setStyleSheet(
+                        f"background: #fee2e2; color: {DANGER}; border: none; border-radius: 6px; "
+                        f"font-size: 11px; font-weight: 700; padding: 4px 10px;"
+                    )
+                    card_lay.addWidget(badge)
+
+                keys_lay.addWidget(card)
+
+            keys_lay.addStretch()
+            scroll.setWidget(keys_widget)
+            body_lay.addWidget(scroll)
+
+        # Contador de llaves
+        count_lbl = QLabel(f"Total de llaves: {len(available)}")
+        count_lbl.setStyleSheet(
+            f"color: {TEXT_GRAY}; font-size: 13px; background: transparent; border: none; padding-top: 8px;"
+        )
+        count_lbl.setAlignment(Qt.AlignRight)
+        body_lay.addWidget(count_lbl)
+
+        root.addWidget(body, 1)
+        self._keys_window = win
+        win.exec()
 
     def _refresh_my_keys(self):
         PRIMARY_COLOR = "#0D6EFD"
@@ -510,36 +892,108 @@ class SecurityInterface:
         if not self._km.current_user:
             QMessageBox.warning(self.parent, "⚠️", "No hay usuario de seguridad autenticado.")
             return
-        # Seguridad puede tomar sin restricciones: usar asignación directa en BD
-        ok = assign_key_to_person(self._km.current_user['id'], key_id, "Entrega a seguridad")
-        if ok:
-            # 🤖 ENVIAR COMANDO AL ARDUINO PARA MOVER MOTOR
-            self._send_arduino_command(key_id, "TOMAR")
+
+        # 🤖 ENVIAR COMANDO AL ARDUINO PARA MOVER MOTOR
+        self._send_arduino_command(key_id, "TOMAR")
+
+        def proceed_after_take_sec():
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                self.parent.arduino_controller.close_and_home()
             
-            try:
-                desktop_alert_system.show_key_assigned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
-            except Exception:
-                QMessageBox.information(self.parent, "Llave asignada", f"Se asignó la llave {key_code}")
-            self._refresh_my_keys()
-        else:
-            QMessageBox.critical(self.parent, "❌ Error", "No se pudo asignar la llave")
+            # Seguridad puede tomar sin restricciones: usar asignación directa en BD
+            ok = assign_key_to_person(self._km.current_user['id'], key_id, "Entrega a seguridad")
+            if ok:
+                try:
+                    from src.core.desktop_alerts import desktop_alert_system
+                    desktop_alert_system.show_key_assigned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
+                except Exception:
+                    QMessageBox.information(self.parent, "Llave asignada", f"Se asignó la llave {key_code}")
+                self._refresh_my_keys()
+                # Close the keys modal automatically
+                if hasattr(self, '_keys_window') and self._keys_window:
+                    self._keys_window.close()
+            else:
+                QMessageBox.critical(self.parent, "❌ Error", "No se pudo asignar la llave")
+
+        def cancel_take_sec():
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                self.parent.arduino_controller.close_and_home()
+            if hasattr(self, '_keys_window') and self._keys_window:
+                self._keys_window.close()
+
+        from src.interfaces.dialog_utils import show_confirm
+        show_confirm(
+            parent=self.parent,
+            title="Retiro de Llave (Seguridad)",
+            message=f"La compuerta está abierta.\n¿Confirma que ya retiró la llave?",
+            on_confirm_callback=proceed_after_take_sec,
+            confirm_text="Sí, ya la retiré",
+            on_cancel_callback=cancel_take_sec
+        )
 
     def _return_security_key(self, assignment_id: int):
         if not self._km.current_user:
             QMessageBox.warning(self.parent, "⚠️", "No hay usuario de seguridad autenticado.")
             return
-        ok = self._km.return_key_from_user(assignment_id, "Devolución por seguridad")
-        if ok:
-            # 🤖 ENVIAR COMANDO AL ARDUINO PARA MOVER MOTOR
-            self._send_arduino_command(assignment_id, "DEVOLVER")
-            
+        # Obtener información de la asignación
+        key_code = None
+        key_id_val = None
+        try:
+            assignments = self._km.show_user_keys(self._km.current_user['id'])
+            for a in assignments:
+                if a['id'] == assignment_id:
+                    key_code = a.get('llave_codigo')
+                    key_id_val = a.get('llave_id')
+                    break
+        except Exception:
+            pass
+
+        # Mover Arduino
+        if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller and key_id_val is not None:
+            angle = 0.0
             try:
-                desktop_alert_system.show_key_returned_alert(None, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
-            except Exception:
-                QMessageBox.information(self.parent, "Llave devuelta", "Devolución registrada correctamente")
-            self._refresh_my_keys()
-        else:
-            QMessageBox.critical(self.parent, "❌ Error", "No se pudo registrar la devolución")
+                from src.utils.db_utils import db_connect
+                with db_connect() as cnx2:
+                    cur2 = cnx2.cursor()
+                    cur2.execute("SELECT angle_deg FROM wheel_slots WHERE current_key_id = %s LIMIT 1", (key_id_val,))
+                    res_angle = cur2.fetchone()
+                    if res_angle:
+                        angle = float(res_angle[0])
+            except Exception as e_angle:
+                print(f"⚠️ Error obteniendo ángulo: {e_angle}")
+
+            print(f"🔄 Moviendo motor a {angle}° para devolución de seguridad...")
+            self.parent.arduino_controller.move_to_angle(angle)
+
+        def proceed_after_sec_return():
+            print("✅ Confirmación aceptada. Cerrando puerta y enviando a origen...")
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                self.parent.arduino_controller.close_and_home()
+            
+            ok = self._km.return_key_from_user(assignment_id, "Devolución por seguridad")
+            if ok:
+                try:
+                    desktop_alert_system.show_key_returned_alert(key_code, f"{self._km.current_user['nombres']} {self._km.current_user['apellidos']}")
+                except Exception:
+                    QMessageBox.information(self.parent, "Llave devuelta", "Devolución registrada correctamente")
+                self._refresh_my_keys()
+            else:
+                QMessageBox.critical(self.parent, "❌ Error", "No se pudo registrar la devolución")
+
+        def cancel_sec_return():
+            print("❌ Devolución cancelada. Cerrando puerta y enviando a origen sin cambiar estado de la llave...")
+            if hasattr(self.parent, 'arduino_controller') and self.parent.arduino_controller:
+                self.parent.arduino_controller.close_and_home()
+
+        from src.interfaces.dialog_utils import show_confirm
+        show_confirm(
+            parent=self.parent,
+            title="Devolución de Llave (Seguridad)",
+            message=f"La compuerta está abierta.\n¿Confirma que ya ingresó la llave asignada?",
+            on_confirm_callback=proceed_after_sec_return,
+            confirm_text="Sí, ya la devolví",
+            on_cancel_callback=cancel_sec_return
+        )
 
     def _control_environment_access(self, environment_id, environment_name, access_type):
         pass

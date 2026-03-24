@@ -12,6 +12,9 @@ from src.config.settings import settings
 from src.domain.models import FingerprintTemplate, Person
 from src.infra.db.session import get_connection
 
+# Importar implementación API
+from src.infra.api import repositories as api_repo
+
 try:
     import mysql.connector  # type: ignore
 except Exception:  # pragma: no cover - import opcional en entornos sin driver
@@ -50,10 +53,13 @@ def _parse_template(raw) -> Optional[list[int]]:
 
 def fetch_people(connection: Optional[object] = None) -> List[Person]:
     """
-    Obtiene personas activas de la tabla `people`.
-    Asume columnas: id, name, document, role, deleted_at (suave).
-    Retorna [] si hay problemas de conexión o esquema.
+    Obtiene personas activas.
+    Si settings.USE_API es True, delega a la API.
     """
+    if settings.USE_API:
+        return api_repo.fetch_people()
+
+    # Implementación DB Original
     conn = connection or get_connection()
     close_conn = connection is None
     people: List[Person] = []
@@ -76,9 +82,13 @@ def fetch_people(connection: Optional[object] = None) -> List[Person]:
 
 def fetch_fingerprint_templates(connection: Optional[object] = None) -> List[FingerprintTemplate]:
     """
-    Obtiene plantillas de huellas de la tabla `people` si existe la columna fingerprint_template.
-    Retorna [] si no existe la columna o ante error.
+    Obtiene plantillas de huellas.
+    Si settings.USE_API es True, delega a la API.
     """
+    if settings.USE_API:
+        return api_repo.fetch_fingerprint_templates()
+
+    # Implementación DB Original
     conn = connection or get_connection()
     close_conn = connection is None
     templates: List[FingerprintTemplate] = []

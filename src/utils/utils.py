@@ -247,25 +247,65 @@ def query_latest_environment(person_id: int) -> Optional[Tuple[int, str, int]]:
         return None
 
 
-def get_available_environments() -> List[Tuple[int, str, str, str, str, str, str]]:
+def get_available_environments(person_id: int = None, include_unavailable: bool = False) -> List[Tuple[int, str, str, str, str, str, str]]:
     """
     Retorna lista de ambientes disponibles en el sistema SICEFA.
+    Si person_id se proporciona, filtra por accesos de person_environment_access.
+    Si include_unavailable es True, incluye ambientes no disponibles (para administradores).
     Usa la tabla 'environments' que es la correcta en el flujo de SICEFA.
     Retorna: [(id, name, description, length, latitude, farm_id, status)]
     """
     try:
+        from src.utils.db_utils import get_environments_by_access, is_user_admin
+        
         with db_connect() as cnx:
             cur = cnx.cursor()
             
-            # Consulta simplificada - solo obtiene ambientes sin filtro de llaves
-            cur.execute("""
-                SELECT id, name, description, COALESCE(length, ''), COALESCE(latitude, ''), 
-                       farm_id, status
-                FROM environments 
-                WHERE deleted_at IS NULL AND status = 'Disponible'
-                ORDER BY name
-            """)
+            # Si se proporciona person_id, usar person_environment_access
+            if person_id:
+                # Determinar si es admin para incluir no disponibles
+                is_admin = is_user_admin(person_id) if not include_unavailable else False
+                include_unavailable = include_unavailable or is_admin
+                
+                # Obtener ambientes por acceso
+                env_dicts = get_environments_by_access(person_id, include_unavailable)
+                
+                # Convertir a formato de tupla
+                ambientes = [
+                    (
+                        env['id'],
+                        env['name'],
+                        env.get('description') or '',
+                        env.get('length') or '',
+                        env.get('latitude') or '',
+                        env.get('farm_id') or 0,
+                        env.get('status') or 'Disponible'
+                    )
+                    for env in env_dicts
+                ]
+                
+                log_file(f"Obtenidos {len(ambientes)} ambientes para persona {person_id} (admin: {is_admin})")
+                return ambientes
             
+            # Si no hay person_id, obtener todos los ambientes según el filtro
+            if include_unavailable:
+                query = """
+                    SELECT id, name, description, COALESCE(length, ''), COALESCE(latitude, ''), 
+                           farm_id, status
+                    FROM environments 
+                    WHERE deleted_at IS NULL
+                    ORDER BY name
+                """
+            else:
+                query = """
+                    SELECT id, name, description, COALESCE(length, ''), COALESCE(latitude, ''), 
+                           farm_id, status
+                    FROM environments 
+                    WHERE deleted_at IS NULL AND status = 'Disponible'
+                    ORDER BY name
+                """
+            
+            cur.execute(query)
             ambientes = cur.fetchall()
             cur.close()
             
@@ -274,6 +314,8 @@ def get_available_environments() -> List[Tuple[int, str, str, str, str, str, str
             
     except Exception as e:
         log_file(f"Error obteniendo ambientes disponibles: {e}")
+        import traceback
+        traceback.print_exc()
         return []
 
 

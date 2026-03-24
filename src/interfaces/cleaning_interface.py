@@ -295,12 +295,12 @@ class CleaningInterface:
             return []
 
     def _select_environment(self, environment_id, environment_name):
-        # Mostrar mensaje de confirmación más simple
-        QMessageBox.information(
-            self.parent,
-            "AMBIENTE SELECCIONADO",
-            f"Ambiente seleccionado: {environment_name}\n\nEl sistema está configurando la limpieza para este ambiente."
-        )
+        from src.interfaces.dialog_utils import show_toast
+        text = f"Ambiente seleccionado: {environment_name}\n\nEl sistema está configurando la limpieza para este ambiente."
+        if environment_id:
+            text = f"Ambiente seleccionado: {environment_name} (ID: {environment_id})\n\nEl sistema está configurando la limpieza para este ambiente."
+        
+        show_toast(self.parent, "AMBIENTE SELECCIONADO", text, "info")
         
         # Aquí se integraría con la lógica del sistema original
         # para configurar la limpieza del ambiente seleccionado

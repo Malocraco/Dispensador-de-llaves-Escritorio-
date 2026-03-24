@@ -1,532 +1,444 @@
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
-                               QLineEdit, QPushButton, QScrollArea, QFrame, 
-                               QCalendarWidget, QMessageBox, QSizePolicy)
-from PySide6.QtCore import Qt, QDate, QTimer
-from PySide6.QtGui import QFont, QPalette, QColor
-from datetime import datetime, timedelta
-from src.utils import styles
-from src.utils.db_utils import get_weekly_schedule
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+schedule_interface.py
+- Interfaz para visualizar la programación de instructores
+- Diseño moderno "Web-like" con tarjetas y filtros
+"""
+
+from datetime import datetime, date
+from typing import List, Dict, Any, Optional
+import threading
+import time
+
+from PySide6.QtWidgets import (
+    QDialog, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QLineEdit, QScrollArea, QFrame, QMessageBox, QDateEdit, QSizePolicy
+)
+from PySide6.QtCore import Qt, QDate, QTimer, QObject, Signal, QSize
+from PySide6.QtGui import QIcon, QFont, QPixmap, QColor
+
+from src.infra.api.client import ApiClient
+from src.utils.db_utils import get_daily_programming_from_db
 from src.interfaces.dialog_utils import CleanCloseDialog
+from src.config.settings import settings
 
-class ScheduleCard(QFrame):
-    """Tarjeta individual para mostrar un elemento de programación"""
+class ScheduleInterface(QObject):
+    """Interfaz de programación de instructores (Qt)."""
     
-    def __init__(self, schedule_item, parent=None):
+    # Señal para comunicar hilo de fondo con UI
+    data_ready = Signal(list, str)
+
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self.schedule_item = schedule_item
-        self.setup_card()
-        
-    def setup_card(self):
-        """Configura la tarjeta con estilo limpio"""
-        self.setMinimumHeight(80)
-        self.setMaximumHeight(120)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setStyleSheet("""
-            QFrame {
-                background-color: #f8f9fa;  /* Cambiado de #2d2d2d a un gris muy claro */
-                border: 1px solid #dee2e6;  /* Cambiado de #404040 a un borde más claro */
-                border-radius: 8px;
-                margin: 2px;
-            }
-            QFrame:hover {
-                border: 1px solid #0d6efd;  /* Cambiado de #4a9eff a un azul más estándar */
-                background-color: #ffffff;  /* Cambiado de #353535 a blanco */
-            }
-        """)
-        
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(15, 10, 15, 10)
-        layout.setSpacing(15)
-        
-        # Columna izquierda - Día y hora
-        left_column = QVBoxLayout()
-        left_column.setSpacing(5)
-        
-        day_label = QLabel(self.schedule_item['dia_semana'])
-        day_label.setStyleSheet("""
-            QLabel {
-                color: #0d6efd;  /* Cambiado de #4a9eff a un azul más estándar */
-                font-size: 14px;
-                font-weight: 600;
-            }
-        """)
-        
-        time_label = QLabel(f"{self.schedule_item['hora_inicio']} - {self.schedule_item['hora_fin']}")
-        time_label.setStyleSheet("""
-            QLabel {
-                color: #6c757d;  /* Cambiado de #a0a0a0 a un gris medio */
-                font-size: 12px;
-            }
-        """)
-        
-        left_column.addWidget(day_label)
-        left_column.addWidget(time_label)
-        layout.addLayout(left_column)
-        
-        # Columna central - Instructor
-        instructor_label = QLabel(self.schedule_item['instructor'])
-        instructor_label.setStyleSheet("""
-            QLabel {
-                color: #212529;  /* Cambiado de #ffffff a texto oscuro */
-                font-size: 14px;
-                font-weight: 500;
-            }
-        """)
-        instructor_label.setWordWrap(True)
-        layout.addWidget(instructor_label)
-        
-        # Columna derecha - Ambiente y programa
-        right_column = QVBoxLayout()
-        right_column.setSpacing(5)
-        
-        environment_label = QLabel(self.schedule_item['ambiente'])
-        environment_label.setStyleSheet("""
-            QLabel {
-                color: #198754;  /* Cambiado de #10b981 a un verde más estándar */
-                font-size: 12px;
-                font-weight: 500;
-            }
-        """)
-        environment_label.setWordWrap(True)
-        
-        program_label = QLabel(self.schedule_item['programa_formacion'])
-        program_label.setStyleSheet("""
-            QLabel {
-                color: #6c757d;  /* Cambiado de #a0a0a0 a un gris medio */
-                font-size: 11px;
-            }
-        """)
-        program_label.setWordWrap(True)
-        
-        right_column.addWidget(environment_label)
-        right_column.addWidget(program_label)
-        layout.addLayout(right_column)
-
-class ScheduleInterface(QWidget):
-    """Interfaz de programación semanal"""
-    
-    def __init__(self, parent):
-        super().__init__()
         self.parent = parent
-        self.schedule_win = None
-        self.schedule_data = []
-        self.current_date = datetime.now()
+        self.window: Optional[QDialog] = None
+        self.schedule_data: List[Dict[str, Any]] = []
+        self.filtered_data: List[Dict[str, Any]] = []
+        self.search_text: str = ""
+        self.current_date: date = date.today()
+        
+        # Conectar señal
+        self.data_ready.connect(self._on_data_loaded)
+        
+        # API Client
+        self.api_client = ApiClient()
+
+        # UI Components
+        self.date_edit: Optional[QDateEdit] = None
+        self.search_entry: Optional[QLineEdit] = None
+        self.scroll_area_layout: Optional[QVBoxLayout] = None
+        self.count_label: Optional[QLabel] = None
+        self.loading_label: Optional[QLabel] = None
+        self.scroll_content: Optional[QWidget] = None
 
     def show_schedule_interface(self):
-        """Muestra la interfaz de programación limpia y profesional"""
-        if self.schedule_win is None:
-            # Crear ventana en pantalla completa real
-            self.schedule_win = CleanCloseDialog(self.parent)
-            self.schedule_win.setWindowTitle("Sistema de Programación - CEFA")
-            self.schedule_win.setModal(False)
-            self.schedule_win.setStyleSheet("""
-                QWidget {
-                    background-color: #ffffff;  /* Cambiado de #1e1e1e a blanco */
-                    color: #333333;  /* Cambiado de #e0e0e0 a texto oscuro */
-                    font-family: 'Segoe UI', Arial, sans-serif;
-                }
-            """)
-            
-            # PANTALLA COMPLETA REAL (sin barra de tareas de Windows)
-            self.schedule_win.showFullScreen()
-            
-            # Layout principal
-            main_layout = QVBoxLayout(self.schedule_win)
-            main_layout.setContentsMargins(20, 20, 20, 20)
-            main_layout.setSpacing(15)
-            
-            # Crear componentes limpios
-            self._create_clean_header(main_layout)
-            self._create_clean_control_panel(main_layout)
-            self._create_clean_content_area(main_layout)
-            
-            # Cargar programación inicial
-            self._load_weekly_schedule()
-        
-        # Ya está en pantalla completa real
-        print("✅ Interfaz de programación mostrada en pantalla completa real")
+        """Muestra la interfaz de programación"""
+        if self.window is not None:
+            try:
+                self.window.raise_()
+                self.window.activateWindow()
+                return
+            except Exception:
+                pass
 
-    def _create_clean_header(self, parent_layout):
-        """Crea el header limpio y profesional"""
-        # Header container
-        header_frame = QFrame()
-        header_frame.setStyleSheet("""
-            QFrame {
-                background-color: #f8f9fa;  /* Cambiado de #2d2d2d a un gris muy claro */
-                border: 1px solid #dee2e6;  /* Cambiado de #404040 a un borde más claro */
-                border-radius: 8px;
-                padding: 15px;
+        # Crear ventana
+        self.window = CleanCloseDialog(self.parent)
+        self.window.setWindowTitle("Programación de Instructores - SICEFA")
+        self.window.setModal(False)
+        self.window.showFullScreen()
+        
+        # Estilos base
+        self.window.setStyleSheet("""
+            QDialog {
+                background-color: #F3F4F6;
+            }
+            QLabel {
+                font-family: 'Segoe UI', sans-serif;
             }
         """)
+
+        self._create_interface(self.window)
         
-        header_layout = QHBoxLayout(header_frame)
-        header_layout.setContentsMargins(20, 15, 20, 15)
+        # Cargar datos iniciales
+        QTimer.singleShot(100, self._load_data)
+
+    def _create_interface(self, win: QDialog):
+        layout = QVBoxLayout(win)
+        layout.setContentsMargins(40, 40, 40, 40)
+        layout.setSpacing(20)
+
+        # === Header ===
+        header_widget = QWidget()
+        header_widget.setStyleSheet("background-color: white; border-radius: 12px; border: 1px solid #E5E7EB;")
+        header_layout = QHBoxLayout(header_widget)
+        header_layout.setContentsMargins(24, 20, 24, 20)
         
-        # Icono simple
+        # Icono y Título
+        title_container = QHBoxLayout()
         icon_label = QLabel("📅")
-        icon_label.setStyleSheet("""
-            QLabel {
-                font-size: 24px;
-                color: #0d6efd;  /* Cambiado de #4a9eff a un azul más estándar */
-                background: transparent;
-                border: none;
-            }
-        """)
-        header_layout.addWidget(icon_label)
+        icon_label.setStyleSheet("font-size: 32px; margin-right: 10px;")
         
-        # Título principal
-        title_label = QLabel("Sistema de Programación")
-        title_label.setStyleSheet("""
-            QLabel {
-                font-size: 20px;
-                font-weight: 600;
-                color: #212529;  /* Cambiado de #ffffff a texto oscuro */
-                background: transparent;
-                border: none;
-                margin-left: 10px;
-            }
-        """)
-        header_layout.addWidget(title_label)
+        title_text = QLabel("Sistema de Programación")
+        title_text.setStyleSheet("font-size: 24px; font-weight: bold; color: #111827;")
         
-        # Espaciador
-        header_layout.addStretch()
+        title_container.addWidget(icon_label)
+        title_container.addWidget(title_text)
+        title_container.addStretch()
         
-        # Fecha actual
-        date_label = QLabel(f"{self.current_date.strftime('%d/%m/%Y')}")
-        date_label.setStyleSheet("""
-            QLabel {
-                font-size: 14px;
-                color: #6c757d;  /* Cambiado de #a0a0a0 a un gris medio */
-                background: transparent;
-                border: none;
-            }
-        """)
+        header_layout.addLayout(title_container)
+        
+        # Fecha Actual
+        date_label = QLabel(self.current_date.strftime("%d/%m/%Y"))
+        date_label.setStyleSheet("font-size: 16px; color: #6B7280; font-weight: 500;")
         header_layout.addWidget(date_label)
         
-        parent_layout.addWidget(header_frame)
-        
-    def _create_clean_control_panel(self, parent_layout):
-        """Crea el panel de control limpio y profesional"""
-        # Panel de control
-        control_frame = QFrame()
-        control_frame.setStyleSheet("""
-            QFrame {
-                background-color: #f8f9fa;  /* Cambiado de #2d2d2d a un gris muy claro */
-                border: 1px solid #dee2e6;  /* Cambiado de #404040 a un borde más claro */
-                border-radius: 8px;
-                padding: 15px;
-            }
-        """)
-        
-        control_layout = QHBoxLayout(control_frame)
-        control_layout.setContentsMargins(20, 15, 20, 15)
-        control_layout.setSpacing(20)
-        
-        # Campo de búsqueda
-        search_label = QLabel("Buscar:")
-        search_label.setStyleSheet("""
-            QLabel {
-                color: #212529;  /* Cambiado de #e0e0e0 a texto oscuro */
-                font-size: 14px;
-                font-weight: 500;
-            }
-        """)
-        control_layout.addWidget(search_label)
-        
-        self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Buscar por instructor, ambiente, programa o día...")
-        self.search_input.setStyleSheet("""
+        layout.addWidget(header_widget)
+
+        # === Controls ===
+        controls_widget = QWidget()
+        controls_widget.setStyleSheet("background-color: white; border-radius: 12px; border: 1px solid #E5E7EB;")
+        controls_layout = QHBoxLayout(controls_widget)
+        controls_layout.setContentsMargins(24, 20, 24, 20)
+        controls_layout.setSpacing(16)
+
+        # Label Buscar
+        lbl_search = QLabel("Buscar:")
+        lbl_search.setStyleSheet("font-weight: 600; color: #374151;")
+        controls_layout.addWidget(lbl_search)
+
+        # Input Buscar
+        self.search_entry = QLineEdit()
+        self.search_entry.setPlaceholderText("Buscar por instructor, ambiente, programa o día...")
+        self.search_entry.setStyleSheet("""
             QLineEdit {
-                background-color: #ffffff;  /* Cambiado de #1e1e1e a blanco */
-                border: 1px solid #ced4da;  /* Cambiado de #404040 a un borde más claro */
+                border: 1px solid #D1D5DB;
                 border-radius: 6px;
                 padding: 8px 12px;
-                color: #212529;  /* Cambiado de #e0e0e0 a texto oscuro */
+                color: #1F2937;
+                background-color: white;
                 font-size: 14px;
             }
             QLineEdit:focus {
-                border: 1px solid #0d6efd;  /* Cambiado de #4a9eff a un azul más estándar */
-                background-color: #ffffff;  /* Cambiado de #252525 a blanco */
+                border: 1px solid #2563EB;
             }
         """)
-        self.search_input.textChanged.connect(self._on_search_changed)
-        control_layout.addWidget(self.search_input)
-        
-        # Botones
-        button_layout = QHBoxLayout()
-        button_layout.setSpacing(10)
-        
-        refresh_btn = QPushButton("Actualizar")
-        refresh_btn.setStyleSheet(self._get_clean_button_style("#0d6efd"))  # Cambiado de #4a9eff a un azul más estándar
-        refresh_btn.clicked.connect(self._refresh_schedule)
-        
-        clear_btn = QPushButton("Limpiar")
-        clear_btn.setStyleSheet(self._get_clean_button_style("#dc3545"))  # Cambiado de #ef4444 a un rojo más estándar
-        clear_btn.clicked.connect(self._clear_search)
-        
-        button_layout.addWidget(refresh_btn)
-        button_layout.addWidget(clear_btn)
-        
-        control_layout.addLayout(button_layout)
-        parent_layout.addWidget(control_frame)
-        
-    def _create_clean_content_area(self, parent_layout):
-        """Crea el área de contenido limpia y profesional"""
-        # Área de scroll
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        scroll_area.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        scroll_area.setMinimumHeight(400)
-        
-        scroll_area.setStyleSheet("""
-            QScrollArea {
-                background-color: #ffffff;  /* Cambiado de #1e1e1e a blanco */
-                border: 1px solid #dee2e6;  /* Cambiado de #404040 a un borde más claro */
-                border-radius: 8px;
-            }
-            QScrollBar:vertical {
-                background-color: #f8f9fa;  /* Cambiado de #2d2d2d a un gris muy claro */
-                width: 12px;
+        self.search_entry.textChanged.connect(self._on_search_changed)
+        controls_layout.addWidget(self.search_entry, 1) # Expandible
+
+        # Botón Actualizar
+        btn_refresh = QPushButton("Actualizar")
+        btn_refresh.setCursor(Qt.PointingHandCursor)
+        btn_refresh.setStyleSheet("""
+            QPushButton {
+                background-color: #2563EB;
+                color: white;
                 border-radius: 6px;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #0d6efd;  /* Cambiado de #4a9eff a un azul más estándar */
-                border-radius: 6px;
-                min-height: 20px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background-color: #0b5ed7;  /* Un tono ligeramente más oscuro para el hover */
-            }
-        """)
-        
-        # Contenedor para las tarjetas
-        self.cards_container = QWidget()
-        self.cards_container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.cards_container.setStyleSheet("background-color: #ffffff;")  # Asegurar fondo blanco
-        self.cards_layout = QVBoxLayout(self.cards_container)
-        self.cards_layout.setContentsMargins(15, 15, 15, 15)
-        self.cards_layout.setSpacing(10)
-        
-        scroll_area.setWidget(self.cards_container)
-        parent_layout.addWidget(scroll_area)
-        
-    def _get_clean_button_style(self, color):
-        """Genera estilo CSS limpio para botones"""
-        return f"""
-            QPushButton {{
-                background-color: {color};
-                color: #ffffff;
+                padding: 8px 20px;
+                font-weight: 600;
                 border: none;
+            }
+            QPushButton:hover {
+                background-color: #1D4ED8;
+            }
+        """)
+        btn_refresh.clicked.connect(self._load_data)
+        controls_layout.addWidget(btn_refresh)
+
+        # Botón Limpiar
+        btn_clear = QPushButton("Limpiar")
+        btn_clear.setCursor(Qt.PointingHandCursor)
+        btn_clear.setStyleSheet("""
+            QPushButton {
+                background-color: white;
+                color: #374151;
+                border: 1px solid #D1D5DB;
                 border-radius: 6px;
                 padding: 8px 16px;
-                font-size: 14px;
                 font-weight: 500;
-            }}
-            QPushButton:hover {{
-                background-color: {color}dd;
-            }}
-            QPushButton:pressed {{
-                background-color: {color}aa;
-            }}
-        """
+            }
+            QPushButton:hover {
+                background-color: #F3F4F6;
+            }
+        """)
+        btn_clear.clicked.connect(lambda: self.search_entry.clear())
+        controls_layout.addWidget(btn_clear)
+
+        layout.addWidget(controls_widget)
+
+        # === Content Area ===
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet("background-color: transparent; border: none;")
         
-    def _get_button_style(self, color, font_size="14px"):
-        """Genera estilo CSS para botones"""
-        return f"""
-            QPushButton {{
-                background-color: {color};
-                color: #ffffff;
-                border: none;
-                border-radius: 8px;
-                padding: 8px 16px;
-                font-size: {font_size};
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: {color}dd;
-                transform: translateY(-2px);
-            }}
-            QPushButton:pressed {{
-                background-color: {color}aa;
-                transform: translateY(0px);
-            }}
-        """
+        self.scroll_content = QWidget()
+        self.scroll_content.setStyleSheet("background-color: transparent;")
+        self.scroll_area_layout = QVBoxLayout(self.scroll_content)
+        self.scroll_area_layout.setSpacing(12)
+        self.scroll_area_layout.setAlignment(Qt.AlignTop)
         
-    def _load_weekly_schedule(self):
-        """Carga la programación semanal (lunes a viernes)"""
+        scroll.setWidget(self.scroll_content)
+        layout.addWidget(scroll, 1) # Expandible
+
+        # Loading Indicator (inicialmente oculto)
+        self.loading_label = QLabel("Cargando programación...")
+        self.loading_label.setAlignment(Qt.AlignCenter)
+        self.loading_label.setStyleSheet("color: #6B7280; font-size: 18px; margin-top: 40px;")
+        self.loading_label.hide()
+        
+        # Footer con conteo
+        footer_layout = QHBoxLayout()
+        self.count_label = QLabel("0 instructores programados")
+        self.count_label.setStyleSheet("color: #6B7280; font-size: 14px;")
+        footer_layout.addWidget(self.count_label)
+        footer_layout.addStretch()
+        
+        layout.addLayout(footer_layout)
+
+    def _on_search_changed(self, text):
+        self.search_text = text.lower()
+        self._apply_filters()
+
+    def _load_data(self):
+        """Carga datos desde API o BD"""
+        self._clear_list()
+        self._show_loading(True)
+        
+        # Iniciar hilo
+        threading.Thread(target=self._fetch_data_thread, daemon=True).start()
+
+    def _fetch_data_thread(self):
+        day_str = self.current_date.strftime("%Y-%m-%d")
+        data = []
+        source = "DB"
+
+        # 1. Intentar API
         try:
-            print("🔄 Cargando programación semanal...")
-            
-            # Mostrar indicador de carga
-            self._show_loading_indicator()
-            
-            # Obtener datos reales de la tabla programaciones
+            if settings.USE_API:
+                response = self.api_client.get_daily_programming(day_str)
+                if response and response.get("status") == "ok":
+                    raw_data = response.get("data", [])
+                    source = "API"
+                    # Normalizar datos de API
+                    for raw_item in raw_data:
+                        # API puede devolver start_date, start_time o hora_inicio
+                        start = raw_item.get("start_time") or raw_item.get("start_date") or raw_item.get("hora_inicio")
+                        end = raw_item.get("end_time") or raw_item.get("end_date") or raw_item.get("hora_fin")
+                        
+                        item = {
+                            "name": raw_item.get("name", "Sin Nombre").upper(),
+                            "environment": raw_item.get("environment") or raw_item.get("ambiente") or "Sin ambiente",
+                            "start_time": str(start) if start else None,
+                            "end_time": str(end) if end else None,
+                            "program_name": raw_item.get("program_name", "Formación"),
+                            "email": raw_item.get("email", ""),
+                            "phone": raw_item.get("phone", "")
+                        }
+                        data.append(item)
+        except Exception as e:
+            print(f"⚠️ Error API: {e}")
+
+        # 2. Fallback BD
+        if not data:
             try:
-                real_data = get_weekly_schedule()
-                if real_data and len(real_data) > 0:
-                    print(f"✅ Programación cargada: {len(real_data)} elementos")
-                    self.schedule_data = real_data
-                else:
-                    print("📭 No hay programación en la base de datos")
-                    self.schedule_data = []
-            except Exception as db_error:
-                print(f"❌ Error de base de datos: {db_error}")
-                print("📭 No se pudieron obtener datos de la base de datos")
-                self.schedule_data = []
-            
-            # Filtrar por término de búsqueda si existe
-            search_term = self.search_input.text().strip()
-            if search_term:
-                print(f"🔍 Filtrando por término: '{search_term}'")
-                original_count = len(self.schedule_data)
-                self.schedule_data = [
-                    item for item in self.schedule_data
-                    if (search_term.lower() in item['instructor'].lower() or
-                        search_term.lower() in item['ambiente'].lower() or
-                        search_term.lower() in item['programa_formacion'].lower() or
-                        search_term.lower() in item['dia_semana'].lower())
-                ]
-                print(f"🔍 Filtrados: {original_count} -> {len(self.schedule_data)} elementos")
-            
-            # Mostrar los datos
-            print(f"📋 Mostrando {len(self.schedule_data)} elementos en la interfaz")
-            self._display_schedule_cards()
-            
-        except Exception as e:
-            print(f"❌ Error cargando programación: {e}")
-            self.schedule_data = []
-            self._display_schedule_cards()
-            
-    def _show_loading_indicator(self):
-        """Muestra indicador de carga"""
-        # Limpiar contenedor de forma segura
-        for i in reversed(range(self.cards_layout.count())):
-            item = self.cards_layout.itemAt(i)
-            if item and item.widget():
-                item.widget().setParent(None)
+                # Mapear resultados de BD formato API
+                db_rows = get_daily_programming_from_db(day_str)
+                for row in db_rows:
+                    # Construir item compatible
+                    full_name = f"{row.get('first_name', '')} {row.get('first_last_name', '')} {row.get('second_last_name', '') or ''}".strip()
+                    startTime = row.get("start_time")
+                    endTime = row.get("end_time")
+                    
+                    item = {
+                        "name": full_name,
+                        "environment": row.get("environment_name") or "Sin ambiente",
+                        "start_time": str(startTime) if startTime else None,
+                        "end_time": str(endTime) if endTime else None,
+                        "program_name": row.get("program_name") or "Formación Titulada",
+                        "email": row.get("email", ""),
+                        "phone": row.get("phone", "")
+                    }
+                    data.append(item)
+                source = "DB"
+            except Exception as e:
+                print(f"❌ Error BD: {e}")
         
-        loading_frame = QFrame()
-        loading_frame.setStyleSheet("""
-            QFrame {
-                background-color: #1a1f2e;
-                border: 1px solid #2a3f5f;
-                border-radius: 8px;
-                padding: 20px;
-            }
-        """)
-        
-        loading_layout = QVBoxLayout(loading_frame)
-        loading_layout.setAlignment(Qt.AlignCenter)
-        
-        loading_label = QLabel("🔄 Cargando programación...")
-        loading_label.setStyleSheet("""
-            QLabel {
-                color: #00d4ff;
-                font-size: 16px;
-                font-weight: bold;
-            }
-        """)
-        loading_label.setAlignment(Qt.AlignCenter)
-        
-        loading_layout.addWidget(loading_label)
-        self.cards_layout.addWidget(loading_frame)
-        
-    def _display_schedule_cards(self):
-        """Muestra las tarjetas de programación"""
-        print(f"🔄 Mostrando tarjetas de programación...")
-        
-        # Limpiar contenedor de forma segura
-        for i in reversed(range(self.cards_layout.count())):
-            item = self.cards_layout.itemAt(i)
-            if item and item.widget():
-                item.widget().setParent(None)
-        
-        print(f"📊 Datos a mostrar: {len(self.schedule_data) if self.schedule_data else 0} elementos")
-        
-        if not self.schedule_data or len(self.schedule_data) == 0:
-            print("📭 No hay datos, mostrando mensaje de no datos")
-            # Mostrar mensaje de no hay datos
-            no_data_frame = QFrame()
-            no_data_frame.setStyleSheet("""
-                QFrame {
-                    background-color: #f8f9fa;  /* Cambiado a un gris muy claro para coincidir con el diseño */
-                    border: 1px solid #dee2e6;  /* Borde claro */
-                    border-radius: 8px;
-                    padding: 30px;
-                    margin: 20px;
-                }
-            """)
-            
-            no_data_layout = QVBoxLayout(no_data_frame)
-            no_data_layout.setAlignment(Qt.AlignCenter)
-            
-            no_data_label = QLabel("📭 No hay programación disponible\n\nLos instructores no tienen programación asignada")
-            no_data_label.setStyleSheet("""
-                QLabel {
-                    color: #6c757d;  /* Cambiado de #00d4ff a un gris medio para mejor contraste en fondo blanco */
-                    font-size: 16px;
-                    font-weight: bold;
-                    background-color: transparent;
-                }
-            """)
-            
-            no_data_label.setAlignment(Qt.AlignCenter)
-            no_data_label.setWordWrap(True)
-            
-            no_data_layout.addWidget(no_data_label)
-            self.cards_layout.addWidget(no_data_frame)
-            print("✅ Mensaje de no datos mostrado")
-            return
-            
-        # Crear tarjetas para cada elemento de programación
-        print(f"🎴 Creando {len(self.schedule_data)} tarjetas...")
-        for i, item in enumerate(self.schedule_data):
-            print(f"   Tarjeta {i+1}: {item['instructor']} - {item['hora_inicio']}-{item['hora_fin']}")
-            card = ScheduleCard(item)
-            self.cards_layout.addWidget(card)
-            
-        # Actualizar contador
-        if hasattr(self, 'count_label'):
-            self.count_label.setText(f"📊 {len(self.schedule_data)} elementos")
-            
-        # Agregar espaciador al final
-        self.cards_layout.addStretch()
-        print("✅ Tarjetas creadas y mostradas correctamente")
-        
-    def _on_search_changed(self):
-        """Maneja cambios en el campo de búsqueda"""
-        self._load_weekly_schedule()
+        # Emitir señal con los datos
+        self.data_ready.emit(data, source)
 
-    def _refresh_schedule(self):
-        """Actualiza la programación"""
-        self._load_weekly_schedule()
-
-    def _export_schedule(self):
-        """Exporta la programación"""
-        if not self.schedule_data:
-            QMessageBox.information(self, "Exportar", "No hay datos para exportar")
-            return
-            
+    def _format_time(self, time_val: Any) -> str:
+        """Convierte 'HH:MM:SS' o timedelta a 'h:mm AM/PM'"""
+        if not time_val:
+            return "--:--"
+        
         try:
-            from datetime import datetime
-            filename = f"programacion_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+            s = str(time_val)
+            # Manejar '0 days 08:00:00' de timedelta str
+            if "day" in s:
+                s = s.split()[-1]
             
-            with open(filename, 'w', encoding='utf-8') as f:
-                f.write("Día,Instructor,Ambiente,Programa,Hora Inicio,Hora Fin\n")
-                for item in self.schedule_data:
-                    f.write(f"{item['dia_semana']},{item['instructor']},{item['ambiente']},{item['programa_formacion']},{item['hora_inicio']},{item['hora_fin']}\n")
-            
-            QMessageBox.information(self, "Exportar", f"Programación exportada a {filename}")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Error al exportar: {e}")
-            
-    def _clear_search(self):
-        """Limpia el campo de búsqueda"""
-        self.search_input.setText("")
+            # Parsear HH:MM:SS (o HH:MM)
+            parts = s.split(':')
+            if len(parts) >= 2:
+                h = int(parts[0])
+                m = int(parts[1])
+                
+                suffix = "AM"
+                if h >= 12:
+                    suffix = "PM"
+                    if h > 12:
+                        h -= 12
+                if h == 0:
+                    h = 12
+                
+                return f"{h}:{m:02d} {suffix}"
+            return s
+        except Exception:
+            return str(time_val)
+
+    def _on_data_loaded(self, data, source):
+        """Slot que se ejecuta en el hilo principal cuando los datos están listos"""
+        self.schedule_data = data
+        self._show_loading(False)
+        self._apply_filters()
         
-    def _close_window(self):
-        """Cierra la ventana"""
-        if self.schedule_win:
-            self.schedule_win.close()
+        if not data:
+             QMessageBox.information(self.window, "Información", f"No se encontró programación para el día {self.current_date.strftime('%d/%m/%Y')}.")
+
+    def _apply_filters(self):
+        """Filtra y renderiza los datos"""
+        self._clear_list()
+        
+        self.filtered_data = []
+        for item in self.schedule_data:
+            search_str = f"{item.get('name', '')} {item.get('environment', '')} {item.get('program_name', '')}".lower()
+            if not self.search_text or self.search_text in search_str:
+                self.filtered_data.append(item)
+        
+        for item in self.filtered_data:
+            card = self._create_card(item)
+            self.scroll_area_layout.addWidget(card)
+            
+        # Espaciador al final para empujar contenido arriba
+        if self.filtered_data:
+             spacer = QWidget()
+             spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+             self.scroll_area_layout.addWidget(spacer)
+             
+        self.count_label.setText(f"{len(self.filtered_data)} instructores programados")
+
+    def _clear_list(self):
+        """Limpia el área de scroll"""
+        if self.scroll_area_layout:
+            while self.scroll_area_layout.count():
+                child = self.scroll_area_layout.takeAt(0)
+                if child.widget():
+                    child.widget().deleteLater()
+
+    def _show_loading(self, show: bool):
+        """Muestra u oculta indicador de carga"""
+        if show:
+            # Si el label no está en layout, agregarlo temporalmente?
+            # Mejor usar un label superpuesto o simplemente limpiar y poner el label
+            pass 
+            # Implementación simple: mostrar un toast o cambiar cursor.
+            # O usar el label creado en init
+            if self.loading_label:
+                # Hack simple: Ponerlo en el layout
+                self.scroll_area_layout.addWidget(self.loading_label)
+                self.loading_label.show()
+        else:
+            if self.loading_label:
+                self.loading_label.hide()
+                # Remover del layout para que no estorbe
+                self.scroll_area_layout.removeWidget(self.loading_label)
+
+    def _create_card(self, item: Dict[str, Any]) -> QWidget:
+        """Crea una tarjeta para un instructor"""
+        card = QFrame()
+        card.setStyleSheet("""
+            QFrame {
+                background-color: white;
+                border: 1px solid #E5E7EB;
+                border-radius: 8px;
+            }
+            QFrame:hover {
+                border: 1px solid #2563EB;
+            }
+        """)
+        # card.setFixedHeight(100) # Altura fija o dinámica
+        
+        card_layout = QHBoxLayout(card)
+        card_layout.setContentsMargins(16, 16, 16, 16)
+        card_layout.setSpacing(16)
+        
+        # Avatar (Placeholder)
+        avatar = QLabel()
+        avatar.setFixedSize(48, 48)
+        avatar.setStyleSheet("background-color: #DBEAFE; color: #1E40AF; border-radius: 24px; font-weight: bold; font-size: 18px;")
+        avatar.setAlignment(Qt.AlignCenter)
+        initials = "".join([n[0] for n in item.get('name', 'NN').split()[:2]]).upper()
+        avatar.setText(initials)
+        card_layout.addWidget(avatar)
+        
+        # Info Principal
+        info_layout = QVBoxLayout()
+        info_layout.setSpacing(4)
+        
+        name_lbl = QLabel(item.get('name', 'Sin Nombre'))
+        name_lbl.setStyleSheet("font-weight: bold; font-size: 16px; color: #111827; border: none;")
+        info_layout.addWidget(name_lbl)
+        
+        prog_lbl = QLabel(item.get('program_name', ''))
+        prog_lbl.setStyleSheet("color: #6B7280; font-size: 13px; border: none;")
+        info_layout.addWidget(prog_lbl)
+        
+        card_layout.addLayout(info_layout, 1) # Expand
+        
+        # Detalles Píldoras
+        details_layout = QVBoxLayout()
+        details_layout.setSpacing(6)
+        details_layout.setAlignment(Qt.AlignRight)
+        
+        # Ambiente Pill
+        env_lbl = QLabel(f"📍 {item.get('environment', 'Sin ambiente')}")
+        env_lbl.setStyleSheet("""
+            background-color: #FEF3C7; color: #92400E; 
+            padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; border: none;
+        """)
+        details_layout.addWidget(env_lbl, 0, Qt.AlignRight)
+        
+        # Hora Pill
+        start = self._format_time(item.get('start_time'))
+        end = self._format_time(item.get('end_time'))
+        time_lbl = QLabel(f"⏰ {start} - {end}")
+        time_lbl.setStyleSheet("""
+            background-color: #E0E7FF; color: #3730A3;
+            padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; border: none;
+        """)
+        details_layout.addWidget(time_lbl, 0, Qt.AlignRight)
+        
+        card_layout.addLayout(details_layout)
+        
+        return card

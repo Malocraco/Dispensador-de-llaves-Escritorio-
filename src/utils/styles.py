@@ -130,11 +130,37 @@ def _default_stylesheet() -> str:
     """
 
 
+def _messagebox_stylesheet() -> str:
+    """Estilos mínimos para que los QMessageBox se lean sobre fondos claros."""
+    return """
+    QMessageBox {
+        background-color: #ffffff;
+        color: #111418;
+    }
+    QMessageBox QLabel {
+        color: #111418;
+        font-size: 14px;
+    }
+    QMessageBox QPushButton {
+        background-color: #136dec;
+        color: #ffffff;
+        border: none;
+        border-radius: 6px;
+        padding: 6px 14px;
+        min-width: 86px;
+    }
+    QMessageBox QPushButton:hover { background-color: #0f5cc0; }
+    QMessageBox QPushButton:pressed { background-color: #0a4a9a; }
+    """
+
+
 def setup_futuristic_styles(app):
     """Configura estilos globales cargando QSS externo; usa fallback integrado si falta."""
     qss = _load_qss_from_file()
     if not qss:
         qss = _default_stylesheet()
+    # Asegurar que los diálogos del sistema (QMessageBox) sigan siendo legibles
+    qss = f"{qss}\n{_messagebox_stylesheet()}"
     app.setStyleSheet(qss)
 
 def create_futuristic_button(parent, text, command, **kwargs):

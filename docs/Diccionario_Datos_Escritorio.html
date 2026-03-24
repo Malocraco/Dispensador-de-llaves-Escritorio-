@@ -1,0 +1,287 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+    body { font-family: 'Arial', sans-serif; margin: 40px; }
+    h1 { color: #2E4053; border-bottom: 2px solid #2E4053; padding-bottom: 10px; }
+    h2 { color: #2874A6; margin-top: 30px; }
+    h3 { color: #1F618D; margin-top: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; margin-bottom: 20px; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    th { background-color: #f2f2f2; color: #333; font-weight: bold; }
+    tr:nth-child(even) { background-color: #f9f9f9; }
+</style>
+</head>
+<body>
+<h1>DICCIONARIO DE DATOS: SICEFA ESCRITORIO</h1>
+<h2>1. Información General</h2>
+<table>
+<tr><td><b>Proyecto</b></td><td>SICEFA - Sistema de Control y Dispensación Biométrica</td></tr>
+<tr><td><b>Módulo</b></td><td>ESCRITORIO (Desktop App)</td></tr>
+<tr><td><b>Documento</b></td><td>Diccionario de Datos Filtrado</td></tr>
+<tr><td><b>Fecha de Generación</b></td><td>14 de February de 2026</td></tr>
+<tr><td><b>Total Tablas</b></td><td>18</td></tr>
+</table>
+<hr>
+<h2>2. Detalle de Tablas</h2>
+<p>A continuación se detalla la estructura de las tablas utilizadas por el sistema de escritorio.</p>
+<h3>2.1 Tabla: `COURSES`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>code</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>start_date</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>end_date</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>start_production_date</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>school_end_date</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>status</b></td><td>ENUM</td><td>'Activo','Inactivo'</td><td>Estado actual del registro.</td></tr>
+<tr><td><b>program_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a program.</td></tr>
+<tr><td><b>municipality_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a municipality.</td></tr>
+<tr><td><b>person_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>deschooling</b></td><td>ENUM</td><td>'Presencial','Virtual'</td><td></td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.2 Tabla: `DISPENSERS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>name</b></td><td>VARCHAR</td><td>100</td><td>Nombre representativo en dispensers.</td></tr>
+<tr><td><b>location_notes</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>home_angle_deg</b></td><td>DECIMAL</td><td>6,3</td><td></td></tr>
+<tr><td><b>max_slots</b></td><td>TINYINT</td><td>-</td><td></td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.3 Tabla: `ENVIRONMENT_INSTRUCTOR_PROGRAMS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>instructor_program_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a instructor_program.</td></tr>
+<tr><td><b>environment_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a environment.</td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.4 Tabla: `ENVIRONMENT_KEYS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>environment_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a environment.</td></tr>
+<tr><td><b>key_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a key.</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.5 Tabla: `ENVIRONMENTS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>name</b></td><td>VARCHAR</td><td>255</td><td>Nombre representativo en environments.</td></tr>
+<tr><td><b>picture</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>description</b></td><td>VARCHAR</td><td>255</td><td>Descripción detallada.</td></tr>
+<tr><td><b>length</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>latitude</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>farm_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a farm.</td></tr>
+<tr><td><b>status</b></td><td>ENUM('DISPONIBLE','NO</td><td>-</td><td>Estado actual del registro.</td></tr>
+<tr><td><b>type_environment</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>class_environment_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a class_environment.</td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.6 Tabla: `INSTRUCTOR_PROGRAM_PEOPLE`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>instructor_program_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a instructor_program.</td></tr>
+<tr><td><b>person_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.7 Tabla: `INSTRUCTOR_PROGRAMS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>course_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a course.</td></tr>
+<tr><td><b>date</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>start_time</b></td><td>TIME</td><td>-</td><td></td></tr>
+<tr><td><b>end_time</b></td><td>TIME</td><td>-</td><td></td></tr>
+<tr><td><b>quarter_number</b></td><td>ENUM</td><td>'1','2','3','4','5','6','7'</td><td></td></tr>
+<tr><td><b>state</b></td><td>ENUM</td><td>'Programado','Cancelado','Pendiente'</td><td></td></tr>
+<tr><td><b>modality</b></td><td>ENUM('PRESENCIAL','MEDIOS</td><td>-</td><td></td></tr>
+<tr><td><b>activity_name</b></td><td>VARCHAR</td><td>20</td><td></td></tr>
+<tr><td><b>activity_description</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.8 Tabla: `KEY_MOVEMENTS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>status</b></td><td>ENUM</td><td>'occupied','empty','blocked','SUCCESS'</td><td>Estado actual del registro.</td></tr>
+<tr><td><b>action</b></td><td>ENUM</td><td>'DISPENSE','RETURN','RETURNFORCE_RETURN','BLOCK'</td><td></td></tr>
+<tr><td><b>slot_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a slot.</td></tr>
+<tr><td><b>key_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a key.</td></tr>
+<tr><td><b>environment_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a environment.</td></tr>
+<tr><td><b>instructor_programs_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a instructor_programs.</td></tr>
+<tr><td><b>person_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>ts</b></td><td>DATETIME</td><td>-</td><td></td></tr>
+</table>
+<h3>2.9 Tabla: `KEYS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>label</b></td><td>VARCHAR</td><td>100</td><td></td></tr>
+<tr><td><b>tag_code</b></td><td>VARCHAR</td><td>300</td><td></td></tr>
+<tr><td><b>status</b></td><td>ENUM</td><td>'OK','available','reserved','dispensed','lost','maintenance','IN_USE'</td><td>Estado actual del registro.</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.10 Tabla: `PEOPLE`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>document_type</b></td><td>ENUM('CÉDULA</td><td>-</td><td></td></tr>
+<tr><td><b>document_number</b></td><td>BIGINT</td><td>20</td><td></td></tr>
+<tr><td><b>date_of_issue</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>first_name</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>first_last_name</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>second_last_name</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>date_of_birth</b></td><td>DATE</td><td>-</td><td></td></tr>
+<tr><td><b>blood_type</b></td><td>ENUM('NO</td><td>-</td><td></td></tr>
+<tr><td><b>gender</b></td><td>ENUM('NO</td><td>-</td><td></td></tr>
+<tr><td><b>eps_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a eps.</td></tr>
+<tr><td><b>marital_status</b></td><td>ENUM('NO</td><td>-</td><td></td></tr>
+<tr><td><b>military_card</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>socioeconomical_status</b></td><td>ENUM('NO</td><td>-</td><td></td></tr>
+<tr><td><b>sisben_level</b></td><td>ENUM</td><td>'A','B','C','D'</td><td></td></tr>
+<tr><td><b>address</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>telephone1</b></td><td>BIGINT</td><td>20</td><td></td></tr>
+<tr><td><b>telephone2</b></td><td>BIGINT</td><td>20</td><td></td></tr>
+<tr><td><b>telephone3</b></td><td>BIGINT</td><td>20</td><td></td></tr>
+<tr><td><b>personal_email</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>misena_email</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>sena_email</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>avatar</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>biometric_code</b></td><td>BLOB</td><td>-</td><td></td></tr>
+<tr><td><b>population_group_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a population_group.</td></tr>
+<tr><td><b>pension_entity_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a pension_entity.</td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.11 Tabla: `PERSON_ENVIRONMENT_ACCESS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>person_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>environment_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a environment.</td></tr>
+<tr><td><b>valid_from</b></td><td>DATETIME</td><td>-</td><td></td></tr>
+<tr><td><b>valid_to</b></td><td>DATETIME</td><td>-</td><td></td></tr>
+<tr><td><b>access_level</b></td><td>ENUM</td><td>'normal','temporal','supervisor'</td><td></td></tr>
+</table>
+<h3>2.12 Tabla: `PROGRAMS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>sofia_code</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>version</b></td><td>TINYINT</td><td>-</td><td></td></tr>
+<tr><td><b>training_type</b></td><td>ENUM('SIN</td><td>-</td><td></td></tr>
+<tr><td><b>name</b></td><td>TEXT</td><td>-</td><td>Nombre representativo en programs.</td></tr>
+<tr><td><b>quarter_number</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>knowledge_network_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a knowledge_network.</td></tr>
+<tr><td><b>program_type</b></td><td>ENUM('AUXILIAR','COMPLEMENTARIA</td><td>-</td><td></td></tr>
+<tr><td><b>maximum_duration</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>modality</b></td><td>ENUM('SIN</td><td>-</td><td></td></tr>
+<tr><td><b>priority_bets</b></td><td>ENUM('SIN</td><td>-</td><td></td></tr>
+<tr><td><b>fic</b></td><td>ENUM</td><td>'No','Si'</td><td></td></tr>
+<tr><td><b>months_lectiva</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>months_productiva</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.13 Tabla: `ROLE_USER`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>role_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a role.</td></tr>
+<tr><td><b>user_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a user.</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.14 Tabla: `ROLES`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>name</b></td><td>VARCHAR</td><td>255</td><td>Nombre representativo en roles.</td></tr>
+<tr><td><b>slug</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>description</b></td><td>TEXT</td><td>-</td><td>Descripción detallada.</td></tr>
+<tr><td><b>description_english</b></td><td>TEXT</td><td>-</td><td></td></tr>
+<tr><td><b>full_access</b></td><td>ENUM</td><td>'Si','No'</td><td></td></tr>
+<tr><td><b>app_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a app.</td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.15 Tabla: `USERS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>nickname</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>person_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>email</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>email_verified_at</b></td><td>TIMESTAMP</td><td>-</td><td></td></tr>
+<tr><td><b>password</b></td><td>VARCHAR</td><td>255</td><td></td></tr>
+<tr><td><b>remember_token</b></td><td>VARCHAR</td><td>100</td><td></td></tr>
+<tr><td><b>deleted_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de eliminación lógica (Soft Delete).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.16 Tabla: `WHEEL_SLOTS`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único del registro.</td></tr>
+<tr><td><b>dispenser_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a dispenser.</td></tr>
+<tr><td><b>slot_number</b></td><td>INT</td><td>11</td><td></td></tr>
+<tr><td><b>status</b></td><td>ENUM</td><td>'free','ready','available','BUSY'</td><td>Estado actual del registro.</td></tr>
+<tr><td><b>angle_deg</b></td><td>DECIMAL</td><td>6,2</td><td></td></tr>
+<tr><td><b>current_key_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a current_key.</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de creación del registro.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha y hora de última actualización.</td></tr>
+</table>
+<h3>2.17 Tabla: `LOGS_ACCESO`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único.</td></tr>
+<tr><td><b>personal_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>tipo_accion</b></td><td>VARCHAR</td><td>255</td><td>Tipo de acción realizada (e.g. login, logout).</td></tr>
+<tr><td><b>fecha_hora</b></td><td>DATETIME</td><td>-</td><td>Fecha y hora del evento.</td></tr>
+<tr><td><b>exitoso</b></td><td>TINYINT</td><td>1</td><td>Indicador de éxito (1=Si, 0=No).</td></tr>
+<tr><td><b>ip_address</b></td><td>VARCHAR</td><td>45</td><td>Dirección IP desde donde se realizó la acción.</td></tr>
+<tr><td><b>notas</b></td><td>TEXT</td><td>-</td><td>Notas adicionales o detalles del error.</td></tr>
+<tr><td><b>calidad_huella</b></td><td>INT</td><td>11</td><td>Calidad de la lectura biométrica (si aplica).</td></tr>
+</table>
+<h3>2.18 Tabla: `ASIGNACIONES_LLAVES`</h3>
+<table>
+<tr><th>Campo</th><th>Tipo de Dato</th><th>Tamaño</th><th>Descripción</th></tr>
+<tr><td><b>id</b></td><td>BIGINT</td><td>20</td><td>Identificador único.</td></tr>
+<tr><td><b>personal_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a person.</td></tr>
+<tr><td><b>llave_id</b></td><td>BIGINT</td><td>20</td><td>Clave foránea referenciando a keys/llaves.</td></tr>
+<tr><td><b>fecha_asignacion</b></td><td>DATETIME</td><td>-</td><td>Fecha de préstamo de la llave.</td></tr>
+<tr><td><b>fecha_devolucion</b></td><td>DATETIME</td><td>-</td><td>Fecha de retorno de la llave.</td></tr>
+<tr><td><b>estado</b></td><td>ENUM</td><td>'ACTIVA','DEVUELTA'</td><td>Estado del préstamo.</td></tr>
+<tr><td><b>motivo</b></td><td>TEXT</td><td>-</td><td>Motivo del préstamo o lugar de destino.</td></tr>
+<tr><td><b>notas</b></td><td>TEXT</td><td>-</td><td>Notas adicionales (e.g. observaciones al devolver).</td></tr>
+<tr><td><b>created_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha de creación.</td></tr>
+<tr><td><b>updated_at</b></td><td>TIMESTAMP</td><td>-</td><td>Fecha de última actualización.</td></tr>
+</table>
+<hr>
+<p>**Generado automáticamente por SICEFA Assistant**</p>
+
+</body>
+</html>
